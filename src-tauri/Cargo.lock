@@ -1703,12 +1703,14 @@ dependencies = [
 name = "keyframe-notes"
 version = "0.1.0"
 dependencies = [
+ "icu_normalizer",
  "libc",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tempfile",
+ "url",
  "windows-sys 0.61.2",
 ]
 

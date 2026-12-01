@@ -2,10 +2,23 @@
 //! `commands.rs` is the thin layer the window talks to. Rules: `CLAUDE.md` §4.
 
 pub mod about;
+pub mod ai;
 pub mod commands;
 pub mod error;
+pub mod ffmpeg;
+pub mod fs_atomic;
+pub mod manifest;
+pub mod notes;
 pub mod platform;
+pub mod settings;
+pub mod slides;
+pub mod target;
+pub mod text;
+pub mod time;
 pub mod tools;
+pub mod transcript;
+pub mod urls;
+pub mod ytdlp;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

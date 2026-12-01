@@ -19,6 +19,11 @@ tauri-build = { version = "2.7.3", features = [] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tauri = { version = "2.12.4", features = [] }
+# parse the URLs handed to yt-dlp (never a regex) – already in the tree (tauri)
+url = "2.5"
+# NFC keys: two target names that differ only in their Unicode form are the same folder on
+# APFS – already in the tree (url → idna)
+icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 
 [dev-dependencies]
 tempfile = "3"

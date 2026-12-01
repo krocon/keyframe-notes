@@ -9,7 +9,7 @@ Regeln stehen in [`000-arbeitsweise.md`](000-arbeitsweise.md). Zu jedem Prompt g
 | Nr. | Prompt | Slug / Branch | Braucht | Status |
 |---|---|---|---|---|
 | 000 | [Gemeinsame Arbeitsweise](000-arbeitsweise.md) | – | – | gilt |
-| 001 | [Projekt aufsetzen und erster Durchstich](001-projekt-und-durchstich.md) | `durchstich` / `feat/durchstich` | – | Phase 1a (Gerüst) ✅ · Phase 1b (Design) 🛑 wartet auf Freigabe · Phasen 2–6 offen |
+| 001 | [Projekt aufsetzen und erster Durchstich](001-projekt-und-durchstich.md) | `durchstich` / `feat/durchstich` | – | Phase 1a (Gerüst) ✅ · Phase 1b ([Design](001-projekt-und-durchstich.design.md)) ✅ freigegeben · Phasen 2–6 in Arbeit |
 
 ## Nächste Prompts
 

@@ -14,6 +14,50 @@ pub enum AppErrorCode {
     Io,
     /// A worker ended unexpectedly (a bug on our side).
     Internal,
+    /// Not a URL we hand to yt-dlp (not http/https, credentials inside, too long …).
+    InvalidUrl,
+    /// The target name is no single, safe folder name.
+    InvalidTargetName,
+    /// Two rows of the list have the same target name (also when only the case differs).
+    DuplicateTargetName,
+    /// The folder exists and is not ours: no manifest with the same URL in it. Never touched.
+    TargetExists,
+    /// The TARGET folder does not exist or is no folder.
+    TargetDirMissing,
+    /// yt-dlp or ffmpeg was not found (or does not answer).
+    ToolMissing,
+    /// More rows, lines or bytes than a command accepts.
+    TooMany,
+    /// A job runs already – one at a time.
+    JobBusy,
+    /// The user cancelled.
+    Cancelled,
+    /// yt-dlp ended with an error while downloading the video.
+    DownloadFailed,
+    /// The subtitles could not be loaded or read.
+    SubtitlesFailed,
+    /// ffmpeg failed while looking for or writing the slides.
+    SlidesFailed,
+    /// `keyframe-notes.json` is broken or too large – left as it is.
+    ManifestInvalid,
+    /// `keyframe-notes.json` was written by a newer version of the app.
+    ManifestNewer,
+    /// The settings (or the production rules) are invalid, too large or from a newer version.
+    InvalidSettings,
+    /// The keychain of the system cannot be used.
+    KeychainUnavailable,
+    /// No API key is stored for the chosen AI provider.
+    AiKeyMissing,
+    /// The AI provider answered with an error (or not at all).
+    AiFailed,
+    /// The AI provider declined the request.
+    AiRefused,
+    /// The answer of the AI was cut off at the token limit.
+    AiTruncated,
+    /// The transcript is too long for one request – nothing is cut silently.
+    AiTooLarge,
+    /// The Claude CLI reported tools or MCP servers – it is not run with foreign text.
+    AiUnsafeCli,
 }
 
 /// The one error shape that crosses to the frontend: `{ code, message, path }`.

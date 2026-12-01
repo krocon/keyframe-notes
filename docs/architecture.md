@@ -57,6 +57,11 @@ Kopiert und angepasst, nicht als Abhängigkeit eingebunden. Quelle:
 | `scripts/version.mjs`, `version.test.mjs` | `scripts/` | Name der Crate |
 | `angular.json`, `tsconfig*.json`, `eslint.config.js`, `.prettierrc`, `.editorconfig` | Root | Projektname, Port 1421 |
 | `prompts/000-arbeitsweise.md` | `prompts/000-arbeitsweise.md` | gekürzt und angepasst |
+| `src-tauri/src/urls.rs` | `src-tauri/src/url_download/urls.rs` | `check_text` heißt `parse_lines` und zählt nur, was es nicht übernimmt; leere Eingabe ist ein eigener Grund |
+| `src-tauri/src/slides/phash.rs` | `src-tauri/src/duplicates/phash.rs` | nur `phash_of_grey` und `hamming`, ohne die Gruppierung |
+| `src-tauri/src/fs_atomic.rs` | `src-tauri/src/fs_atomic.rs` | ohne `backup_copy` |
+| `src-tauri/src/ytdlp.rs` (Muster: `--opt=wert`, URL nach `--`, Zeilen hinter einer Zufallsmarke, `error_text`) | `url_download/args.rs`, `progress.rs` | Inhalt neu: ein Feld je Protokollzeile, feste Namensvorlage, keine Vorlagen-Datei |
+| `src-tauri/src/text.rs` (`new_marker`, Bereinigen) | `shell/env.rs::new_marker`, `url_download/progress.rs::clean_text` | Marke mit 32 Hex-Zeichen |
 
 Weitere Bausteine, die der Durchstich übernehmen wird (URL-Prüfung, Argument-Arrays, Fortschrittszeilen hinter
 einer Zufallsmarke, Job mit Abbruch, pHash, atomares Schreiben, Einstellungen, Schlüsselbund, `reqwest` mit eigener
@@ -87,7 +92,9 @@ Noch nicht installiert, aber verbindlich für Prompt 001 (kommen mit Phase 3): `
 | Crate | Wofür |
 |---|---|
 | `tauri` 2, `tauri-build` | Fenster, Commands, Build |
-| `serde`, `serde_json` | DTOs über die Grenze, später Manifest und Einstellungen |
+| `serde`, `serde_json` | DTOs über die Grenze, Manifest, Einstellungen |
+| `url` | URLs parsen statt mit einem Muster zu raten – schon im Baum (tauri) |
+| `icu_normalizer` | NFC-Schlüssel für Targetnamen: „ü“ in zwei Unicode-Formen ist auf APFS derselbe Ordner – schon im Baum (url → idna) |
 | `libc` (nur Unix) | `setsid`/`killpg`: ein Kindprozess mit allem, was er startet, beenden |
 | `windows-sys` (nur Windows) | Job Object für dasselbe unter Windows |
 | `tempfile` (nur Tests) | Testordner und Fake-Programme |

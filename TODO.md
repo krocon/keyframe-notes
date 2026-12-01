@@ -4,11 +4,8 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 
 ## 1. Wartet auf Marc
 
-- **Freigabe des Design-Dokuments** `prompts/001-projekt-und-durchstich.design.md` (Branch `feat/durchstich`) –
-  vorher beginnt Phase 2 nicht. Die Entscheidungen E1–E8 stehen dort mit Empfehlung.
-- **Lizenz MIT bestätigen** (im Prompt „in Phase 1 bestätigen lassen“). `LICENSE`, `package.json`, `Cargo.toml`
-  und `tauri.conf.json` sind bereits auf MIT gesetzt.
-- **Push:** Nach dem ersten Commit vom 01.12.2026 wird nur noch lokal committet, bis Marc es sagt (E1).
+- Nichts. Das Design 001 ist seit dem 01.12.2026 freigegeben (MIT bestätigt; `feat/durchstich` wird nach jeder
+  grünen Phase gepusht, `main` erst nach der Abnahme).
 
 ## 2. Prompt 001, noch offen
 

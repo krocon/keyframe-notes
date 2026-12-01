@@ -1,6 +1,6 @@
 # Design 001: Keyframe Notes – erster Durchstich
 
-> **Status:** Entwurf, 🛑 **wartet auf Freigabe** (Marc) · **Datum:** 01.12.2026
+> **Status:** **freigegeben** (Marc, 01.12.2026: „Ja, freigeben“ – mit allen Empfehlungen E1–E12) · **Datum:** 01.12.2026
 > · **Auftrag:** [001-projekt-und-durchstich.md](001-projekt-und-durchstich.md) · **Branch:** `feat/durchstich`
 > Phase 1a (Gerüst) ist auf `main` (`e6faa0e`). Alle Messwerte stammen vom 01.12.2026 auf Marcs Mac, Testvideo
 > `nxG2eBmGImE`, yt-dlp 2026.11.23, ffmpeg 9.1, deno 2.9.8. Messskripte und Dateien liegen in `.work/` (gitignored).
@@ -384,5 +384,11 @@ Neue Abhängigkeiten (mit Begründung nach `docs/architecture.md`): `url`, `rfd`
 ## Fortschritt
 
 - [x] Phase 1a Gerüst (`main`, `e6faa0e`): `pnpm check` grün (25 Frontend-, 18 Rust-, 9 Skript-Tests)
-- [x] Phase 1b Design (dieses Dokument) – 🛑 Freigabe und Antworten auf E1, E5, E6, E11, E12 abwarten
-- [ ] Phase 2a · [ ] 2b · [ ] 3a · [ ] 3b · [ ] 4 · [ ] 5 · [ ] 6
+- [x] Phase 1b Design (dieses Dokument) – freigegeben am 01.12.2026; damit gilt: Feature-Branch wird nach jeder
+      grünen Phase gepusht (E1), Anbieter `claudeCli` (E5), Bilder an die KI (E6), Fallbacks (E11), MIT (E12)
+- [x] Phase 2a reine Module: `urls`, `target`, `manifest`, `settings`, `transcript/` (VTT, Spurwahl, Absätze),
+      `slides/` (Erkennung, pHash), `notes` (Mitschrift, Kennzahlen), `ai/request`, `ytdlp`, `ffmpeg`, `text`, `time` –
+      65 neue Tests. Die Erkennung in Rust liefert auf den Bildern des Testvideos 169 Abschnitte und 90 Slides
+      (Messskript: 169 und 91). Ein Spurname gilt jetzt nur als Sprachkürzel aus Wörtern mit einzelnen Bindestrichen
+      (ein Test fand `--exec` als „gültig“).
+- [ ] Phase 2b · [ ] 3a · [ ] 3b · [ ] 4 · [ ] 5 · [ ] 6
