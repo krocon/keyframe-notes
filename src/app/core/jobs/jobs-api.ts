@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { noBackend, toAppError } from '../error/app-error';
-import { JobEvent, JobSpec, RowCheck, RowInput, UrlLines } from './jobs.models';
+import { JobEvent, JobSpec, PickedFile, RowCheck, RowInput, UrlLines } from './jobs.models';
 
 /**
  * Facade for the list check and the jobs (Rust `target.rs`, `jobs.rs`). `targetDir` is the
@@ -12,6 +12,11 @@ export abstract class JobsApi {
   abstract checkRows(targetDir: string, rows: readonly RowInput[]): Promise<RowCheck[]>;
   /** The URLs in a text (for "paste from the clipboard"). */
   abstract parseUrlLines(text: string): Promise<UrlLines>;
+  /**
+   * The file dialog of the system for video files of this machine; empty when it was
+   * cancelled. Only files that came through here are accepted as the source of a row.
+   */
+  abstract pickVideoFiles(): Promise<PickedFile[]>;
   /** Starts a job; `onEvent` gets its events, the last one is `done`. Resolves to the job id. */
   abstract start(spec: JobSpec, onEvent: (event: JobEvent) => void): Promise<number>;
   abstract cancel(jobId: number): Promise<void>;
@@ -36,6 +41,10 @@ export class TauriJobsApi extends JobsApi {
 
   parseUrlLines(text: string): Promise<UrlLines> {
     return call('parse_url_lines', { text });
+  }
+
+  pickVideoFiles(): Promise<PickedFile[]> {
+    return call('pick_video_files');
   }
 
   start(spec: JobSpec, onEvent: (event: JobEvent) => void): Promise<number> {

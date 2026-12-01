@@ -36,6 +36,9 @@ import { EditField, VideoTable, VideoTableRow } from './video-table';
       <button type="button" class="btn" [disabled]="store.processing()" (click)="store.paste()">
         <i class="fa fa-clipboard" aria-hidden="true"></i> {{ t.paste }}
       </button>
+      <button type="button" class="btn" [disabled]="store.processing()" (click)="store.addFiles()">
+        <i class="fa fa-film" aria-hidden="true"></i> {{ t.addFiles }}
+      </button>
       <button
         type="button"
         class="btn"
@@ -99,6 +102,7 @@ export class VideoList {
         id: row.id,
         n: i + 1,
         url: row.url,
+        file: row.file,
         targetName: row.targetName,
         duration: clock(row.durationSeconds),
         title: row.title ?? '',

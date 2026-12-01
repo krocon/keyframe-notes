@@ -92,6 +92,7 @@ describe('VideosStore', () => {
       {
         id,
         url: 'https://a.example/',
+        kind: 'url',
         urlReason: null,
         targetReason: null,
         targetState: 'new',
@@ -103,6 +104,7 @@ describe('VideosStore', () => {
       {
         id,
         url: 'https://a.example/',
+        kind: 'url',
         urlReason: null,
         targetReason: { name: 'empty' },
         targetState: null,
@@ -118,7 +120,15 @@ describe('VideosStore', () => {
     jobs.answer();
     await tick();
     stale.resolve([
-      { id, url: null, urlReason: 'invalid', targetReason: null, targetState: null, ok: false },
+      {
+        id,
+        url: null,
+        kind: null,
+        urlReason: 'invalid',
+        targetReason: null,
+        targetState: null,
+        ok: false,
+      },
     ]);
     await tick();
     expect(store.rows()[0].check?.ok).toBe(true);
@@ -287,7 +297,85 @@ describe('VideosStore', () => {
     await oneGoodRow();
     expect(store.canStart()).toBe(false);
     expect(store.canSuggest()).toBe(false);
-    expect(store.startHint()).toContain('yt-dlp or ffmpeg is missing');
+    expect(store.startHint()).toContain('ffmpeg is missing');
+  });
+
+  it('adds the video files of the dialog as rows whose source cannot be typed over', async () => {
+    const id = await oneGoodRow();
+    jobs.picked = [
+      { path: '/Videos/Mein Vortrag.mp4 ', title: 'Mein Vortrag', suggestedName: 'mein-vortrag' },
+      { path: '/Videos/b.mkv', title: 'b', suggestedName: 'b' },
+    ];
+    await store.addFiles();
+    expect(store.rows().map((r) => [r.url, r.file, r.targetName, r.title])).toEqual([
+      ['https://a.example', false, 'name', null],
+      ['/Videos/Mein Vortrag.mp4 ', true, 'mein-vortrag', 'Mein Vortrag'],
+      ['/Videos/b.mkv', true, 'b', 'b'],
+    ]);
+    expect(store.message()).toBe('2 files added');
+    // Rust gets the text of a file exactly as it handed it out – blanks and all
+    expect(jobs.checks.at(-1)?.rows[1].url).toBe('/Videos/Mein Vortrag.mp4 ');
+    const file = store.rows()[1].id;
+    store.setUrl(file, 'https://evil.example');
+    expect(store.rows()[1].url).toBe('/Videos/Mein Vortrag.mp4 ');
+    // the name of a file row is a name like any other
+    store.setName(file, 'vortrag');
+    expect(store.rows()[1].targetName).toBe('vortrag');
+    // the same files again: nothing twice
+    jobs.picked = [jobs.picked[1], { path: '/Videos/c.mov', title: 'c', suggestedName: 'c' }];
+    await store.addFiles();
+    expect(store.rows()).toHaveLength(4);
+    expect(store.message()).toBe('1 file added, 1 already in the list');
+    // a dialog that was closed changes nothing
+    jobs.picked = [];
+    await store.addFiles();
+    expect(store.rows()).toHaveLength(4);
+    // names are only asked for where there is a URL
+    store.setName(id, '');
+    store.setName(file, '');
+    jobs.answer();
+    await tick();
+    await store.suggestNames();
+    expect(jobs.started[0].spec).toEqual({
+      kind: 'suggestNames',
+      rows: [{ id, url: 'https://a.example' }],
+    });
+  });
+
+  it('starts video files without yt-dlp – a URL still needs it', async () => {
+    TestBed.resetTestingModule();
+    await setup('/target', report({ ytDlp: MISSING }));
+    jobs.picked = [{ path: '/Videos/a.mp4', title: 'a', suggestedName: 'a' }];
+    await store.addFiles();
+    const file = store.rows()[0].id;
+    jobs.answer({ [file]: { kind: 'file', url: 'file:///Videos/a.mp4' } });
+    await tick();
+    expect(store.canStart()).toBe(true);
+    expect(store.canSuggest()).toBe(false);
+    expect(store.startHint()).toBeNull();
+    // a URL joins the list: now yt-dlp is missed
+    store.addRow();
+    const url = store.rows()[1].id;
+    store.setUrl(url, 'https://a.example');
+    store.setName(url, 'netz');
+    jobs.answer({ [file]: { kind: 'file' } });
+    await tick();
+    expect(store.canStart()).toBe(false);
+    expect(store.startHint()).toContain('yt-dlp');
+    store.removeRow(url);
+    jobs.answer({ [file]: { kind: 'file' } });
+    await tick();
+    await store.start();
+    expect(jobs.started[0].spec).toEqual({
+      kind: 'process',
+      targetDir: '/target',
+      rows: [{ id: file, url: '/Videos/a.mp4', targetName: 'a' }],
+    });
+    // a file that is gone says so at its row
+    jobs.emit({ type: 'done', state: 'done' });
+    jobs.answer({ [file]: { ok: false, url: null, kind: null, urlReason: 'fileMissing' } });
+    await tick();
+    expect(rowStatus(store.rows()[0])).toEqual({ kind: 'invalid', text: 'file is missing' });
   });
 
   it('adds, removes and selects rows and shows the folder of the selected one', async () => {

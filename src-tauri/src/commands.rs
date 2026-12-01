@@ -12,11 +12,12 @@ use crate::ai::anthropic::{API_URL, Anthropic};
 use crate::ai::claude_cli::ClaudeCli;
 use crate::error::{AppError, AppErrorCode};
 use crate::jobs::{JobEvent, JobManager, JobSpec};
-use crate::pipeline::{self, Env};
+use crate::pipeline::{self, Env, Needs};
 use crate::proc::child_env;
 use crate::result::{self, ArtefactKind, SlideTokens, VideoResult};
 use crate::secrets::{self, KeyStore, Keychain, Secret};
 use crate::settings::{self, AiProviderKind, Settings, SettingsFile};
+use crate::sources::{self, PickedFile, PickedFiles};
 use crate::target::{self, RowCheck, RowInput};
 use crate::tools::{self, ToolsReport};
 use crate::urls::{self, MAX_URLS, UrlLines};
@@ -35,6 +36,9 @@ const MAX_TEXT: usize = 256 * 1024;
 pub struct AppState {
     pub jobs: Arc<JobManager>,
     pub tokens: Arc<SlideTokens>,
+    /// The video files the user chose in the dialog during this session – only these are
+    /// read as sources.
+    pub picked: Arc<PickedFiles>,
     /// Slide pictures being read right now.
     pub slide_reads: Arc<std::sync::atomic::AtomicUsize>,
     keys: OnceLock<Arc<Keychain>>,
@@ -227,17 +231,46 @@ pub async fn pick_target_dir<R: Runtime>(
     Ok(Some(dir))
 }
 
-/// Checks the rows of the list without the network: URL, target name, duplicates, folder.
+/// Lets the user choose video files of this machine in the dialog of the system. Each one
+/// becomes a possible source of a row; a path that did not come through here is never read.
+#[tauri::command]
+pub async fn pick_video_files<R: Runtime>(
+    state: State<'_, AppState>,
+    window: WebviewWindow<R>,
+) -> Result<Vec<PickedFile>, AppError> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .add_filter("Video", &sources::VIDEO_EXTENSIONS);
+    let Some(files) = dialog.pick_files().await else {
+        return Ok(Vec::new());
+    };
+    let paths: Vec<PathBuf> = files
+        .iter()
+        .take(MAX_URLS)
+        .map(|f| f.path().to_path_buf())
+        .collect();
+    let picked = state.picked.clone();
+    blocking("Reading the chosen files", move || {
+        Ok(sources::remember(&picked, &paths))
+    })
+    .await
+}
+
+/// Checks the rows of the list without the network: source, target name, duplicates, folder.
 #[tauri::command]
 pub async fn check_rows(
+    state: State<'_, AppState>,
     target_dir: String,
     rows: Vec<RowInput>,
 ) -> Result<Vec<RowCheck>, AppError> {
     if rows.len() > MAX_URLS {
         return Err(AppError::new(AppErrorCode::TooMany, "Too many rows", None));
     }
+    let picked = state.picked.clone();
     blocking("Checking the list", move || {
-        Ok(target::check_rows(Path::new(&target_dir), &rows))
+        Ok(target::check_rows(Path::new(&target_dir), &rows, &|raw| {
+            picked.contains(raw)
+        }))
     })
     .await
 }
@@ -301,10 +334,15 @@ fn provider_of(
 }
 
 /// Everything a job needs, read when it starts – nothing of it comes from the window.
-fn job_env(config: &Path, keys: &dyn KeyStore, app_version: &str) -> Result<Env, AppError> {
+fn job_env(
+    config: &Path,
+    keys: &dyn KeyStore,
+    app_version: &str,
+    needs: Needs,
+) -> Result<Env, AppError> {
     let settings = settings::load(config).settings;
     let (report, tool_env, dirs) = find_tools(&settings);
-    let (programs, mut tool_versions) = pipeline::programs_from(&report)?;
+    let (programs, mut tool_versions) = pipeline::programs_from(&report, needs)?;
     let whisper = pipeline::whisper_from(&report, &settings.whisper.model_path);
     if whisper.is_some() {
         tool_versions.whisper = report.whisper.version.clone().unwrap_or_default();
@@ -338,7 +376,8 @@ pub async fn start_job<R: Runtime>(
     let keys = state.keys();
     state.jobs.start(
         spec,
-        Box::new(move || job_env(&config, &*keys, &version)),
+        state.picked.clone(),
+        Box::new(move |needs| job_env(&config, &*keys, &version, needs)),
         Box::new(move |event| {
             // a window that is gone cannot be told
             let _ = channel.send(event);

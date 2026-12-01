@@ -11,12 +11,15 @@ use crate::ai::AiProvider;
 use crate::ai::request::{self, OutLang, VideoFacts};
 use crate::error::{AppError, AppErrorCode};
 use crate::ffmpeg;
+use crate::ffprobe;
 use crate::fs_atomic::{is_plain_file, real_dir_or_absent, write_atomic};
 use crate::manifest::{self, Manifest, StageId, StageRecord, StageState, ToolVersions};
 use crate::notes::{self, Numbers};
+use crate::platform::files::{Copied, copy_new};
 use crate::proc::{self, Cancel, Lines, Run};
 use crate::settings::AiLanguage;
 use crate::slides::{self, Detector, SlideInfo, SlideParams};
+use crate::sources::{self, Source};
 use crate::target::{self, TargetReason, TargetState};
 use crate::text::new_marker;
 use crate::time::now_iso;
@@ -43,6 +46,12 @@ const TMP: &str = ".tmp";
 pub struct Whisper {
     pub program: PathBuf,
     pub model: PathBuf,
+}
+
+/// What the rows of a job need – so a job of files only starts without yt-dlp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Needs {
+    pub yt_dlp: bool,
 }
 
 /// Everything a run needs that does not come from the window: found and read by Rust.
@@ -114,10 +123,12 @@ pub struct ProbeInfo {
     pub auto: Vec<String>,
 }
 
-/// The programs of a run from what the search found. Without yt-dlp or ffmpeg nothing starts;
-/// a JavaScript runtime is passed on only when it is usable.
+/// The programs of a run from what the search found. Without ffmpeg nothing starts, without
+/// yt-dlp only a job that needs none (video files of this machine); a JavaScript runtime is
+/// passed on only when it is usable. ffprobe is the one next to ffmpeg.
 pub fn programs_from(
     report: &crate::tools::ToolsReport,
+    needs: Needs,
 ) -> Result<(Programs, ToolVersions), AppError> {
     use crate::tools::{ToolState, ToolStatus};
     let need = |t: &ToolStatus, name: &str| -> Result<PathBuf, AppError> {
@@ -130,8 +141,14 @@ pub fn programs_from(
             )),
         }
     };
-    let yt_dlp = need(&report.yt_dlp, "yt-dlp")?;
+    let yt_dlp = match need(&report.yt_dlp, "yt-dlp") {
+        Ok(p) => p,
+        Err(e) if needs.yt_dlp => return Err(e),
+        // no row asks for it: a row that would, fails with "the program could not be started"
+        Err(_) => PathBuf::new(),
+    };
     let ffmpeg = need(&report.ffmpeg, "ffmpeg")?;
+    let ffprobe = ffprobe::program_next_to(&ffmpeg);
     let js = &report.js_runtime;
     let js_runtime = match (&js.path, &js.name, js.state) {
         (Some(p), Some(n), ToolState::Ok) => Some((n.clone(), PathBuf::from(p))),
@@ -150,6 +167,7 @@ pub fn programs_from(
         Programs {
             yt_dlp,
             ffmpeg,
+            ffprobe,
             js_runtime,
         },
         versions,
@@ -331,7 +349,10 @@ pub fn spread(len: usize, count: usize) -> Vec<usize> {
 struct Work<'a> {
     env: &'a Env,
     dir: PathBuf,
+    /// The URL for yt-dlp; for a file of this machine its `file://` address (never run).
     url: String,
+    /// The video file the user picked, when the source is one.
+    file: Option<PathBuf>,
     cancel: &'a Cancel,
     reporter: &'a dyn Reporter,
     manifest: Manifest,
@@ -429,7 +450,139 @@ impl Work<'_> {
 
     // ---- probe ----
 
+    /// A fresh folder below `.tmp/` (relative name and path): made now under a random name,
+    /// so nobody can have put a link where a program is about to write.
+    fn fresh_work_dir(&self) -> Result<(String, PathBuf), AppError> {
+        let tmp = self.dir.join(TMP);
+        real_dir_or_absent(&tmp).map_err(|e| io(&e, &tmp))?;
+        std::fs::create_dir_all(&tmp).map_err(|e| io(&e, &tmp))?;
+        let work = whisper::new_work_dir();
+        let work_dir = self.dir.join(&work);
+        std::fs::create_dir(&work_dir).map_err(|e| io(&e, &work_dir))?;
+        Ok((work, work_dir))
+    }
+
+    /// What ffprobe says about the video file the user picked.
+    fn probe_file(&mut self, file: &Path) -> Result<StageResult, AppError> {
+        if self.manifest.is_done(StageId::Probe) {
+            self.reporter.video(
+                &self.manifest.video.title,
+                self.manifest.video.duration_seconds,
+            );
+            return Ok(StageResult::Kept);
+        }
+        let no_video = |message: String| failed(AppErrorCode::DownloadFailed, message, Some(file));
+        let Some(program) = self.env.programs.ffprobe.clone() else {
+            return Err(failed(
+                AppErrorCode::ToolMissing,
+                "ffprobe was not found next to ffmpeg",
+                None,
+            ));
+        };
+        let args =
+            ffprobe::args(file).ok_or_else(|| no_video("The path is not absolute".into()))?;
+        let mut out: Vec<u8> = Vec::new();
+        let done = self.run_program(&program, &args, Some(PROBE_TIMEOUT), &mut |bytes| {
+            // one byte more than allowed is enough to know it is too much
+            let room = (ffprobe::MAX_OUTPUT + 1).saturating_sub(out.len());
+            out.extend_from_slice(&bytes[..bytes.len().min(room)]);
+        })?;
+        if !done.success {
+            return Err(no_video(ytdlp::error_text(&done.stderr)));
+        }
+        let facts = ffprobe::parse(&out)
+            .map_err(|e| no_video(format!("The file is no video we can read: {e:?}")))?;
+        let title = sources::title_of(file);
+        self.reporter.video(&title, facts.duration);
+        let v = &mut self.manifest.video;
+        v.title = title;
+        v.channel = String::new();
+        v.duration_seconds = facts.duration;
+        // what the container says about the language is not to be trusted; the recogniser
+        // finds it out
+        v.language = None;
+        v.width = facts.width;
+        v.height = facts.height;
+        v.fps = facts.fps;
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso())
+                .set("local", true)
+                .set("audio", facts.audio),
+        ))
+    }
+
+    /// The video file the user picked becomes `video.<ext>` of the folder: a clone where the
+    /// file system can (no time, no space), else a copy – through a fresh temp folder, so
+    /// there is never half a video under its final name. The source is only read.
+    fn import_file(&mut self, file: &Path) -> Result<StageResult, AppError> {
+        if !self.manifest.is_done(StageId::Probe) {
+            return Self::skipped("no_probe");
+        }
+        if self.manifest.is_done(StageId::Download) && self.video_file().is_some() {
+            return Ok(StageResult::Kept);
+        }
+        let ext = sources::extension(file).ok_or_else(|| {
+            failed(
+                AppErrorCode::DownloadFailed,
+                "This is no video file",
+                Some(file),
+            )
+        })?;
+        let name = format!("video.{ext}");
+        self.remove_foreign_names()?;
+        // a video of an earlier, unfinished copy
+        let target = self.dir.join(&name);
+        match std::fs::remove_file(&target) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&e, &target)),
+            _ => {}
+        }
+        let (_, work_dir) = self.fresh_work_dir()?;
+        let tmp = work_dir.join(&name);
+        self.progress(StageId::Download, Progress::default());
+        let reporter = self.reporter;
+        let cancel = self.cancel;
+        let mut last = Instant::now() - Duration::from_secs(1);
+        let copied = copy_new(
+            file,
+            &tmp,
+            &mut |done, total| {
+                if last.elapsed() >= Duration::from_millis(250) {
+                    last = Instant::now();
+                    let mut p = Progress::fraction(done as f64, total as f64);
+                    p.bytes_done = Some(done);
+                    p.bytes_total = (total > 0).then_some(total);
+                    reporter.stage(StageId::Download, StageState::Running, Some(p), None);
+                }
+            },
+            &|| !cancel.is_cancelled(),
+        );
+        let result = match copied {
+            Ok((how, bytes)) => std::fs::rename(&tmp, &target)
+                .map(|()| (how, bytes))
+                .map_err(|e| io(&e, &target)),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Err(proc::cancelled()),
+            Err(e) => Err(io(&e, file)),
+        };
+        let _ = std::fs::remove_dir_all(&work_dir);
+        let (how, bytes) = result?;
+        self.manifest.video.file = Some(name);
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso())
+                .set(
+                    "copied",
+                    match how {
+                        Copied::Clone => "clone",
+                        Copied::Copy => "copy",
+                    },
+                )
+                .set("bytes", bytes),
+        ))
+    }
+
     fn probe(&mut self) -> Result<StageResult, AppError> {
+        if let Some(file) = self.file.clone() {
+            return self.probe_file(&file);
+        }
         if self.manifest.is_done(StageId::Probe) && !self.manifest.source.video_id.is_empty() {
             self.reporter.video(
                 &self.manifest.video.title,
@@ -458,6 +611,9 @@ impl Work<'_> {
     // ---- download ----
 
     fn download(&mut self) -> Result<StageResult, AppError> {
+        if let Some(file) = self.file.clone() {
+            return self.import_file(&file);
+        }
         if !self.manifest.is_done(StageId::Probe) {
             return Self::skipped("no_probe");
         }
@@ -614,6 +770,10 @@ impl Work<'_> {
                     }
                 },
                 (None, Err(e)) => return Err(e),
+                // a file of this machine has no subtitles to ask for
+                (None, Ok(_)) if self.file.is_some() => {
+                    return Self::missing("no_subtitles_local");
+                }
                 (None, Ok(_)) => return Self::missing("no_subtitles"),
             },
         };
@@ -645,6 +805,9 @@ impl Work<'_> {
 
     /// The subtitles YouTube has in the language of the video. `Ok(None)`: there are none.
     fn youtube_transcript(&mut self) -> Result<Option<Transcript>, AppError> {
+        if self.file.is_some() {
+            return Ok(None);
+        }
         let list = |key: &str| -> Vec<String> {
             self.manifest
                 .stage(StageId::Probe)
@@ -740,14 +903,9 @@ impl Work<'_> {
                 Some(&w.model),
             ));
         }
-        // a folder nobody else can have put anything into: made now, under a random name.
-        // The programs write with plain "open and truncate" – through any link they find
-        let tmp = self.dir.join(TMP);
-        real_dir_or_absent(&tmp).map_err(|e| io(&e, &tmp))?;
-        std::fs::create_dir_all(&tmp).map_err(|e| io(&e, &tmp))?;
-        let work = whisper::new_work_dir();
-        let work_dir = self.dir.join(&work);
-        std::fs::create_dir(&work_dir).map_err(|e| io(&e, &work_dir))?;
+        // a folder nobody else can have put anything into: the programs write with plain
+        // "open and truncate" – through any link they find
+        let (work, work_dir) = self.fresh_work_dir()?;
         let result = self.recognise(w, &video, &work);
         // the sound of an hour is a hundred megabytes: gone before the slides start
         let _ = std::fs::remove_dir_all(&work_dir);
@@ -1169,18 +1327,20 @@ fn target_error(reason: TargetReason, dir: &Path) -> AppError {
     AppError::new(code, text, Some(dir))
 }
 
-/// Runs all stages for one video. `url` is the normalised URL, `name` the target name.
+/// Runs all stages for one video. `source` is the checked source of the row (a normalised
+/// URL, or a file the user picked), `name` the target name.
 /// `Ok(None)`: everything that could run did. `Ok(Some(error))`: a stage failed (the first
 /// error). `Err`: cancelled, or the folder cannot be used.
 pub fn run_video(
     env: &Env,
     target_dir: &Path,
     name: &str,
-    url: &str,
+    source: &Source,
     cancel: &Cancel,
     reporter: &dyn Reporter,
 ) -> Result<Option<AppError>, AppError> {
     cancel.check()?;
+    let url = source.url();
     let dir = target::folder(target_dir, name).ok_or_else(|| {
         AppError::new(
             AppErrorCode::InvalidTargetName,
@@ -1210,6 +1370,7 @@ pub fn run_video(
         env,
         dir,
         url: url.to_string(),
+        file: source.file().map(Path::to_path_buf),
         cancel,
         reporter,
         manifest,

@@ -39,6 +39,8 @@ export interface VideoTableRow {
   readonly id: string;
   readonly n: number;
   readonly url: string;
+  /** The source is a file the user picked: its text is shown, not typed over. */
+  readonly file: boolean;
   readonly targetName: string;
   readonly duration: string;
   readonly title: string;
@@ -97,14 +99,18 @@ function inputCell(field: EditField, locked: () => boolean): Render {
     el.autocomplete = 'off';
     el.className = 'kn-input';
     el.value = field === 'url' ? row.url : row.targetName;
-    el.readOnly = locked();
+    el.readOnly = locked() || (field === 'url' && row.file);
     el.dataset['row'] = row.id;
     el.dataset['field'] = field;
     el.setAttribute(
       'aria-label',
       field === 'url' ? VIDEOS_TEXTS.urlOf(row.n) : VIDEOS_TEXTS.nameOf(row.n),
     );
-    if (field === 'url' && row.title) {
+    if (field === 'url' && row.file) {
+      // a long path: its end (the file name) is what tells files apart
+      el.title = row.url;
+      el.classList.add('kn-input-file');
+    } else if (field === 'url' && row.title) {
       el.title = row.title;
     }
     // typing belongs to the input – not to the keys of the table

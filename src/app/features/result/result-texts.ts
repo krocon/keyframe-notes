@@ -37,6 +37,9 @@ const EN = {
   reasons: {
     no_subtitles:
       'The video has no subtitles in its own language. With whisper-cli and a model (settings: speech recognition) the app recognises the speech itself.',
+    no_subtitles_local:
+      'A video file of this computer has no subtitles to ask for. With whisper-cli and a model (settings: speech recognition) the app recognises the speech itself.',
+    no_audio: 'The video has no sound track.',
     no_speech: 'The speech recognition heard no speech in the video.',
     no_transcript: 'There is no transcript.',
     no_video: 'The video was not loaded.',

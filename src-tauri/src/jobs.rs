@@ -5,8 +5,9 @@
 
 use crate::error::{AppError, AppErrorCode};
 use crate::manifest::{StageId, StageState};
-use crate::pipeline::{self, Env, Progress, Reporter};
+use crate::pipeline::{self, Env, Needs, Progress, Reporter};
 use crate::proc::Cancel;
+use crate::sources::{self, PickedFiles};
 use crate::target::{self, RowInput, TargetReason};
 use crate::urls::{self, MAX_URLS};
 use serde::{Deserialize, Serialize};
@@ -203,17 +204,20 @@ pub fn check_spec(spec: &JobSpec) -> Result<(), AppError> {
     Ok(())
 }
 
-type MakeEnv<'a> = dyn FnOnce() -> Result<Env, AppError> + 'a;
+type MakeEnv<'a> = dyn FnOnce(Needs) -> Result<Env, AppError> + 'a;
+/// Whether a text is a file the user picked in the dialog.
+pub type Picked<'a> = dyn Fn(&str) -> bool + 'a;
 
 fn process(
     target_dir: &str,
     rows: &[RowInput],
+    picked: &Picked,
     make_env: Box<MakeEnv>,
     cancel: &Cancel,
     sink: &Sink,
 ) -> (JobEnd, Option<AppError>) {
     let dir = Path::new(target_dir);
-    let checks = target::check_rows(dir, rows);
+    let checks = target::check_rows(dir, rows, picked);
     let mut errors = false;
     for c in checks.iter().filter(|c| !c.ok) {
         errors = true;
@@ -224,25 +228,38 @@ fn process(
         };
         sink(JobEvent::failed(&c.id, StageId::Probe, e));
     }
-    let runnable: Vec<_> = checks.iter().zip(rows).filter(|(c, _)| c.ok).collect();
+    let mut runnable = Vec::new();
+    for (_, row) in checks.iter().zip(rows).filter(|(c, _)| c.ok) {
+        // asked again: this is the source that is read
+        match sources::check(&row.url, picked) {
+            Ok(source) => runnable.push((row, source)),
+            Err(_) => {
+                errors = true;
+                sink(JobEvent::failed(&row.id, StageId::Probe, url_error()));
+            }
+        }
+    }
     if runnable.is_empty() {
         return (JobEnd::DoneWithErrors, None);
     }
-    // the programs are looked for only now: a list of mistakes needs none
-    let env = match make_env() {
+    // the programs are looked for only now: a list of mistakes needs none – and a job of
+    // files only needs no yt-dlp
+    let needs = Needs {
+        yt_dlp: runnable.iter().any(|(_, s)| s.file().is_none()),
+    };
+    let env = match make_env(needs) {
         Ok(env) => env,
         Err(e) => return (JobEnd::Failed, Some(e)),
     };
-    for (check, row) in runnable {
+    for (row, source) in &runnable {
         if cancel.is_cancelled() {
             return (JobEnd::Cancelled, None);
         }
-        let url = check.url.as_deref().unwrap_or_default();
         let reporter = RowReporter {
             row_id: &row.id,
             sink,
         };
-        match pipeline::run_video(&env, dir, &row.target_name, url, cancel, &reporter) {
+        match pipeline::run_video(&env, dir, &row.target_name, source, cancel, &reporter) {
             Ok(None) => {}
             Ok(Some(_)) => errors = true,
             Err(e) if e.code == AppErrorCode::Cancelled => return (JobEnd::Cancelled, None),
@@ -268,7 +285,7 @@ fn suggest(
     cancel: &Cancel,
     sink: &Sink,
 ) -> (JobEnd, Option<AppError>) {
-    let env = match make_env() {
+    let env = match make_env(Needs { yt_dlp: true }) {
         Ok(env) => env,
         Err(e) => return (JobEnd::Failed, Some(e)),
     };
@@ -315,9 +332,17 @@ fn suggest(
 
 /// Runs a job to its end on the calling thread and reports through `sink` – the last event
 /// is always `done`.
-pub fn run_job(spec: &JobSpec, make_env: Box<MakeEnv>, cancel: &Cancel, sink: &Sink) -> JobEnd {
+pub fn run_job(
+    spec: &JobSpec,
+    picked: &Picked,
+    make_env: Box<MakeEnv>,
+    cancel: &Cancel,
+    sink: &Sink,
+) -> JobEnd {
     let (state, error) = match spec {
-        JobSpec::Process { target_dir, rows } => process(target_dir, rows, make_env, cancel, sink),
+        JobSpec::Process { target_dir, rows } => {
+            process(target_dir, rows, picked, make_env, cancel, sink)
+        }
         JobSpec::SuggestNames { rows } => suggest(rows, make_env, cancel, sink),
     };
     sink(JobEvent::Done { state, error });
@@ -336,7 +361,8 @@ impl JobManager {
     pub fn start(
         self: &Arc<Self>,
         spec: JobSpec,
-        make_env: Box<dyn FnOnce() -> Result<Env, AppError> + Send>,
+        picked: Arc<PickedFiles>,
+        make_env: Box<dyn FnOnce(Needs) -> Result<Env, AppError> + Send>,
         sink: Box<dyn Fn(JobEvent) + Send + Sync>,
     ) -> Result<u64, AppError> {
         check_spec(&spec)?;
@@ -353,7 +379,13 @@ impl JobManager {
         let spawned = std::thread::Builder::new()
             .name("kn-job".into())
             .spawn(move || {
-                run_job(&spec, make_env, &cancel, &*sink);
+                run_job(
+                    &spec,
+                    &|raw| picked.contains(raw),
+                    make_env,
+                    &cancel,
+                    &*sink,
+                );
                 *manager.current.lock().unwrap_or_else(|e| e.into_inner()) = None;
             });
         if let Err(e) = spawned {
@@ -527,7 +559,13 @@ mod tests {
         let (events, sink) = collect();
         let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
         let env = f.env(Some(provider));
-        let end = run_job(&spec, Box::new(move || Ok(env)), &Cancel::new(), &*sink);
+        let end = run_job(
+            &spec,
+            &|_| false,
+            Box::new(move |_| Ok(env)),
+            &Cancel::new(),
+            &*sink,
+        );
         assert_eq!(end, JobEnd::DoneWithErrors);
         let b = brief(&events.lock().unwrap());
         assert_eq!(
@@ -589,7 +627,13 @@ mod tests {
         let (events, sink) = collect();
         let env = f.env(None);
         assert_eq!(
-            run_job(&spec, Box::new(move || Ok(env)), &Cancel::new(), &*sink),
+            run_job(
+                &spec,
+                &|_| false,
+                Box::new(move |_| Ok(env)),
+                &Cancel::new(),
+                &*sink
+            ),
             JobEnd::Done
         );
         for name in ["erstes", "zweites ü"] {
@@ -618,7 +662,8 @@ mod tests {
         };
         let end = run_job(
             &spec,
-            Box::new(|| Err(err(AppErrorCode::ToolMissing, "yt-dlp was not found"))),
+            &|_| false,
+            Box::new(|_| Err(err(AppErrorCode::ToolMissing, "yt-dlp was not found"))),
             &Cancel::new(),
             &*sink,
         );
@@ -633,7 +678,8 @@ mod tests {
         };
         let end = run_job(
             &spec,
-            Box::new(|| panic!("not needed")),
+            &|_| false,
+            Box::new(|_| panic!("not needed")),
             &Cancel::new(),
             &*sink,
         );
@@ -642,6 +688,66 @@ mod tests {
             brief(&events.lock().unwrap()),
             ["1 Probe Failed InvalidUrl", "done DoneWithErrors"]
         );
+    }
+
+    #[test]
+    fn a_job_of_files_needs_no_yt_dlp_and_only_picked_files_are_read() {
+        let f = Fixture::new();
+        let text = |s: &crate::sources::Source| s.file().unwrap().to_str().unwrap().to_string();
+        let chosen = text(&f.local_video("Gewählt.mp4"));
+        let other = text(&f.local_video("Nicht gewählt.mp4"));
+        let picked = PickedFiles::default();
+        assert!(picked.add(&chosen));
+        let is_picked = |raw: &str| picked.contains(raw);
+        let needs_seen = Arc::new(Mutex::new(None));
+        let run = |rows: Vec<RowInput>| {
+            let spec = JobSpec::Process {
+                target_dir: f.target.to_string_lossy().into_owned(),
+                rows,
+            };
+            let (events, sink) = collect();
+            let env = f.env(None);
+            let seen = needs_seen.clone();
+            let end = run_job(
+                &spec,
+                &is_picked,
+                Box::new(move |needs| {
+                    *seen.lock().unwrap() = Some(needs);
+                    Ok(env)
+                }),
+                &Cancel::new(),
+                &*sink,
+            );
+            (end, brief(&events.lock().unwrap()))
+        };
+        // a file from the dialog runs; a path nobody picked is just text that is no URL
+        let (end, b) = run(vec![row("1", &chosen, "datei"), row("2", &other, "fremd")]);
+        assert_eq!(end, JobEnd::DoneWithErrors);
+        assert_eq!(b[0], "2 Probe Failed InvalidUrl");
+        assert_eq!(b[1], "1 Probe Running «Gewählt»");
+        assert_eq!(*needs_seen.lock().unwrap(), Some(Needs { yt_dlp: false }));
+        assert!(f.dir("datei").join("video.mp4").is_file());
+        assert!(
+            !f.dir("fremd").exists(),
+            "the file nobody picked was not read"
+        );
+        assert!(f.calls("yt-calls.log").is_empty());
+        assert!(
+            f.manifest("datei").source.url.starts_with("file:///"),
+            "the manifest names the file as its address"
+        );
+        // a URL in the list: now yt-dlp is needed
+        let (end, _) = run(vec![row("1", &chosen, "datei"), row("3", URL, "netz")]);
+        assert_eq!(end, JobEnd::Done);
+        assert_eq!(*needs_seen.lock().unwrap(), Some(Needs { yt_dlp: true }));
+        // the picked file is gone: the row says so, nothing starts
+        std::fs::remove_file(&chosen).unwrap();
+        *needs_seen.lock().unwrap() = None;
+        let (end, b) = run(vec![row("1", &chosen, "weg")]);
+        assert_eq!(end, JobEnd::DoneWithErrors);
+        assert_eq!(b, ["1 Probe Failed InvalidUrl", "done DoneWithErrors"]);
+        assert_eq!(*needs_seen.lock().unwrap(), None);
+        assert!(!f.dir("weg").exists());
     }
 
     #[test]
@@ -662,7 +768,13 @@ mod tests {
         let (events, sink) = collect();
         let env = f.env(None);
         assert_eq!(
-            run_job(&spec, Box::new(move || Ok(env)), &Cancel::new(), &*sink),
+            run_job(
+                &spec,
+                &|_| false,
+                Box::new(move |_| Ok(env)),
+                &Cancel::new(),
+                &*sink
+            ),
             JobEnd::DoneWithErrors
         );
         let events = events.lock().unwrap();
@@ -715,12 +827,22 @@ mod tests {
         let (events, sink) = collect();
         let env = f.env(None);
         let id = manager
-            .start(spec.clone(), Box::new(move || Ok(env)), sink)
+            .start(
+                spec.clone(),
+                Arc::default(),
+                Box::new(move |_| Ok(env)),
+                sink,
+            )
             .unwrap();
         assert!(manager.busy());
         let (_, other) = collect();
         let e = manager
-            .start(spec, Box::new(|| panic!("never asked")), other)
+            .start(
+                spec,
+                Arc::default(),
+                Box::new(|_| panic!("never asked")),
+                other,
+            )
             .unwrap_err();
         assert_eq!(e.code, AppErrorCode::JobBusy);
         // wait until the download hangs, then cancel through the manager
@@ -750,7 +872,7 @@ mod tests {
             rows: vec![row("1", URL, "v")],
         };
         manager
-            .start(spec, Box::new(move || Ok(env)), sink)
+            .start(spec, Arc::default(), Box::new(move |_| Ok(env)), sink)
             .unwrap();
         while manager.busy() {
             assert!(Instant::now() < until + Duration::from_secs(15));

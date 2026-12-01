@@ -59,15 +59,29 @@ export class VideosStore {
   readonly processing = computed(() => this._job()?.kind === 'process');
   readonly counts = computed(() => counts(this._rows()));
   readonly selected = computed(() => this._rows().find((r) => r.id === this._selectedId()) ?? null);
+  /**
+   * The programs the rows that would start need: ffmpeg always, yt-dlp only for a URL – a
+   * list of video files of this machine runs without it.
+   */
+  private readonly toolsFit = computed(() => {
+    const report = this.tools.report();
+    if (!report || report.ffmpeg.state !== 'ok') {
+      return false;
+    }
+    return report.ytDlp.state === 'ok' || startable(this._rows()).every((r) => r.file);
+  });
   readonly canStart = computed(
     () =>
       !this.busy() &&
       this.targetDir() !== '' &&
-      this.tools.ready() &&
+      this.toolsFit() &&
       startable(this._rows()).length > 0,
   );
   readonly canSuggest = computed(
-    () => !this.busy() && this.tools.ready() && this._rows().some((r) => r.url.trim() !== ''),
+    () =>
+      !this.busy() &&
+      this.tools.ready() &&
+      this._rows().some((r) => !r.file && r.url.trim() !== ''),
   );
   /** Why "Start" is off although there are rows. */
   readonly startHint = computed(() => {
@@ -77,7 +91,7 @@ export class VideosStore {
     if (this.targetDir() === '') {
       return VIDEOS_TEXTS.needTarget;
     }
-    return this.tools.report() !== null && !this.tools.ready() ? VIDEOS_TEXTS.needTools : null;
+    return this.tools.report() !== null && !this.toolsFit() ? VIDEOS_TEXTS.needTools : null;
   });
 
   private blank(url = ''): VideoRow {
@@ -113,6 +127,10 @@ export class VideosStore {
   }
 
   setUrl(id: string, url: string): void {
+    // the source of a file row is the text Rust handed out – it is not typed over
+    if (this._rows().find((r) => r.id === id)?.file) {
+      return;
+    }
     this.edit(id, (r) => ({ ...r, url, title: null, durationSeconds: null }));
   }
 
@@ -198,13 +216,45 @@ export class VideosStore {
     }
   }
 
+  /** "Add files…": the file dialog of the system; every chosen video becomes a row. */
+  async addFiles(): Promise<void> {
+    if (this.processing()) {
+      return;
+    }
+    try {
+      const picked = await this.jobs.pickVideoFiles();
+      if (picked.length === 0) {
+        return;
+      }
+      const known = new Set(
+        this._rows()
+          .filter((r) => r.file)
+          .map((r) => r.url),
+      );
+      const fresh = picked.filter((p) => !known.has(p.path));
+      if (fresh.length > 0) {
+        this._rows.update((rows) => [
+          ...rows.filter((r) => !isBlank(r)),
+          ...fresh.map((p) => ({
+            ...newRow(`r${this.nextId++}`, p.path, p.suggestedName, true),
+            title: p.title,
+          })),
+        ]);
+        void this.check();
+      }
+      this._message.set(VIDEOS_TEXTS.filesAdded(fresh.length, picked.length - fresh.length));
+    } catch (err) {
+      this._message.set(errorText(toAppError(err)));
+    }
+  }
+
   /** "Suggest names": asks for the titles of the rows without a name – goes to the network. */
   async suggestNames(): Promise<void> {
     if (!this.canSuggest()) {
       return;
     }
     const rows = this._rows()
-      .filter((r) => r.url.trim() !== '' && r.targetName.trim() === '')
+      .filter((r) => !r.file && r.url.trim() !== '' && r.targetName.trim() === '')
       .map((r) => ({ id: r.id, url: r.url.trim() }));
     if (rows.length === 0) {
       return;

@@ -46,6 +46,7 @@ export type JobEvent =
 /** Rust `target::RowInput`. */
 export interface RowInput {
   readonly id: string;
+  /** A URL – or the opaque text of a file the user picked in the dialog of the system. */
   readonly url: string;
   readonly targetName: string;
 }
@@ -56,7 +57,19 @@ export type JobSpec =
   | { readonly kind: 'process'; readonly targetDir: string; readonly rows: readonly RowInput[] };
 
 /** Rust `urls::UrlReason`. */
-export type UrlReason = 'empty' | 'invalid' | 'scheme' | 'noHost' | 'credentials' | 'tooLong';
+export type UrlReason =
+  'empty' | 'invalid' | 'scheme' | 'noHost' | 'credentials' | 'tooLong' | 'fileMissing';
+/** Rust `sources::RowKind`. */
+export type SourceKind = 'url' | 'file';
+
+/** Rust `sources::PickedFile` – a video file the user chose in the dialog of the system. */
+export interface PickedFile {
+  /** Opaque text from Rust: handed back as the source of the row, never taken apart. */
+  readonly path: string;
+  readonly title: string;
+  /** A target name from the file name; empty when nothing usable is left. */
+  readonly suggestedName: string;
+}
 /** Rust `target::NameReason`. */
 export type NameReason =
   'empty' | 'character' | 'dots' | 'control' | 'reserved' | 'tooLong' | 'edge';
@@ -70,6 +83,7 @@ export type TargetState = 'new' | 'resume' | 'foreign';
 export interface RowCheck {
   readonly id: string;
   readonly url: string | null;
+  readonly kind: SourceKind | null;
   readonly urlReason: UrlReason | null;
   readonly targetReason: TargetReason | null;
   readonly targetState: TargetState | null;

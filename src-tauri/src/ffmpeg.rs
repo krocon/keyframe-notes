@@ -10,6 +10,13 @@ fn base() -> Vec<String> {
         .to_vec()
 }
 
+/// One input. It is read as a local file and nothing else: a video (also one the user picked
+/// from the disk) may come from the network, and a file that is really a playlist must not
+/// send ffmpeg to other addresses.
+fn input(file: &str) -> [String; 4] {
+    ["-protocol_whitelist", "file", "-i", file].map(String::from)
+}
+
 /// The video's file extension is one yt-dlp may give a video (`webm`, `mp4`, `mkv` …).
 pub fn valid_video_file(name: &str) -> bool {
     name.strip_prefix("video.").is_some_and(|ext| {
@@ -24,7 +31,8 @@ pub fn valid_video_file(name: &str) -> bool {
 /// [`WIDTH`] × [`HEIGHT`] values.
 pub fn analysis_args(video: &str) -> Vec<String> {
     let mut a = base();
-    a.extend(["-i", video, "-an", "-sn", "-vf"].map(String::from));
+    a.extend(input(video));
+    a.extend(["-an", "-sn", "-vf"].map(String::from));
     a.push(format!(
         "fps={SAMPLE_FPS},format=gray,scale={WIDTH}:{HEIGHT}:flags=area"
     ));
@@ -36,10 +44,9 @@ pub fn analysis_args(video: &str) -> Vec<String> {
 /// reads without any decoder of its own.
 pub fn audio_args(video: &str, out: &str) -> Vec<String> {
     let mut a = base();
+    a.extend(input(video));
     a.extend(
         [
-            "-i",
-            video,
             "-vn",
             "-sn",
             "-dn",
@@ -68,12 +75,8 @@ pub fn frame_args(video: &str, seconds: f64, out: &str) -> Vec<String> {
         0.0
     };
     let mut a = base();
-    a.extend([
-        "-ss".to_string(),
-        format!("{t:.3}"),
-        "-i".into(),
-        video.into(),
-    ]);
+    a.extend(["-ss".to_string(), format!("{t:.3}")]);
+    a.extend(input(video));
     a.extend(
         [
             "-frames:v",
@@ -94,7 +97,8 @@ pub fn frame_args(video: &str, seconds: f64, out: &str) -> Vec<String> {
 /// A picture scaled down for an AI request: at most `long_edge` pixels wide or high.
 pub fn scaled_args(picture: &str, long_edge: u32, out: &str) -> Vec<String> {
     let mut a = base();
-    a.extend(["-i", picture, "-vf"].map(String::from));
+    a.extend(input(picture));
+    a.push("-vf".into());
     a.push(format!(
         "scale=w='min({long_edge},iw)':h='min({long_edge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
     ));
@@ -129,6 +133,8 @@ mod tests {
                 "error",
                 "-nostdin",
                 "-y",
+                "-protocol_whitelist",
+                "file",
                 "-i",
                 "video.webm",
                 "-an",
@@ -147,6 +153,8 @@ mod tests {
         assert_eq!(
             audio_args("video.webm", ".tmp/audio.wav")[5..],
             [
+                "-protocol_whitelist",
+                "file",
                 "-i",
                 "video.webm",
                 "-vn",
@@ -179,6 +187,8 @@ mod tests {
                 "-y",
                 "-ss",
                 "42.500",
+                "-protocol_whitelist",
+                "file",
                 "-i",
                 "video.mp4",
                 "-frames:v",
@@ -195,8 +205,16 @@ mod tests {
         assert_eq!(frame_args("video.mp4", f64::NAN, "o")[6], "0.000");
         assert_eq!(frame_args("video.mp4", -3.0, "o")[6], "0.000");
         let s = scaled_args("slides/0001_00-00-42.jpg", 1568, ".tmp/ai-01.jpg");
-        assert_eq!(s[6], "slides/0001_00-00-42.jpg");
-        assert!(s[8].contains("min(1568,iw)"));
+        assert_eq!(
+            s[5..9],
+            [
+                "-protocol_whitelist",
+                "file",
+                "-i",
+                "slides/0001_00-00-42.jpg"
+            ]
+        );
+        assert!(s[10].contains("min(1568,iw)"));
         assert_eq!(s.last().unwrap(), ".tmp/ai-01.jpg");
     }
 

@@ -3,7 +3,8 @@
 //! frontend never builds a path from it, [`folder`] does.
 
 use crate::manifest;
-use crate::urls::{self, UrlReason};
+use crate::sources::{self, RowKind, Source};
+use crate::urls::UrlReason;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -123,6 +124,7 @@ pub fn suggest_name(title: &str) -> String {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RowInput {
     pub id: String,
+    /// A URL – or the text of a file the user picked in the dialog (`sources.rs`).
     pub url: String,
     pub target_name: String,
 }
@@ -156,8 +158,10 @@ pub enum TargetReason {
 #[serde(rename_all = "camelCase")]
 pub struct RowCheck {
     pub id: String,
-    /// The normalised URL, when it is valid.
+    /// The normalised URL (for a file its `file://` address), when the source is valid.
     pub url: Option<String>,
+    /// Whether the source is a URL or a file of this machine.
+    pub kind: Option<RowKind>,
     pub url_reason: Option<UrlReason>,
     pub target_reason: Option<TargetReason>,
     pub target_state: Option<TargetState>,
@@ -181,8 +185,13 @@ pub fn target_state(dir: &Path, url: &str) -> Result<TargetState, TargetReason> 
     }
 }
 
-/// Checks every row without the network: URL, name, duplicates in the list, the folder.
-pub fn check_rows(target_dir: &Path, rows: &[RowInput]) -> Vec<RowCheck> {
+/// Checks every row without the network: source, name, duplicates in the list, the folder.
+/// `picked` says whether a text is a file the user chose in the dialog.
+pub fn check_rows(
+    target_dir: &Path,
+    rows: &[RowInput],
+    picked: &dyn Fn(&str) -> bool,
+) -> Vec<RowCheck> {
     let dir_ok = target_dir.is_absolute() && target_dir.is_dir();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for row in rows {
@@ -192,9 +201,10 @@ pub fn check_rows(target_dir: &Path, rows: &[RowInput]) -> Vec<RowCheck> {
     }
     rows.iter()
         .map(|row| {
-            let (url, url_reason) = match urls::check_one(&row.url) {
-                Ok(u) => (Some(u), None),
-                Err(r) => (None, Some(r)),
+            let (url, kind, url_reason) = match sources::check(&row.url, picked) {
+                Ok(Source::Url(u)) => (Some(u), Some(RowKind::Url), None),
+                Ok(Source::File { url, .. }) => (Some(url), Some(RowKind::File), None),
+                Err(r) => (None, None, Some(r)),
             };
             let mut target_state_out = None;
             let target_reason = if let Err(r) = check_name(&row.target_name) {
@@ -221,6 +231,7 @@ pub fn check_rows(target_dir: &Path, rows: &[RowInput]) -> Vec<RowCheck> {
                 id: row.id.clone(),
                 ok: url.is_some() && target_reason.is_none(),
                 url,
+                kind,
                 url_reason,
                 target_reason,
                 target_state: target_state_out,
@@ -349,7 +360,7 @@ mod tests {
             row("9", "", "leer"),
             row("10", "https://a.example", "broken"),
         ];
-        let c = check_rows(t, &rows);
+        let c = check_rows(t, &rows, &|_| false);
         let brief: Vec<_> = c
             .iter()
             .map(|r| (r.ok, r.target_reason, r.target_state))
@@ -396,15 +407,69 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_file_is_a_source_like_a_url() {
+        let d = tempdir().unwrap();
+        let target = d.path().join("ziel");
+        std::fs::create_dir(&target).unwrap();
+        let video = d.path().join("Mein Vortrag.mp4");
+        std::fs::write(&video, b"x").unwrap();
+        let text = video.to_str().unwrap();
+        let rows = [
+            row("1", text, "vortrag"),
+            row("2", "https://a.example/x", "netz"),
+        ];
+        let picked = |raw: &str| raw == text;
+        let c = check_rows(&target, &rows, &picked);
+        assert!(c[0].ok && c[1].ok);
+        assert_eq!(c[0].kind, Some(RowKind::File));
+        assert_eq!(c[1].kind, Some(RowKind::Url));
+        let url = c[0].url.clone().unwrap();
+        assert!(url.starts_with("file:///") && url.ends_with("/Mein%20Vortrag.mp4"));
+        assert_eq!(c[0].target_state, Some(TargetState::New));
+        let json = serde_json::to_value(&c[0]).unwrap();
+        assert_eq!(json["kind"], "file");
+        // the folder of this file is ours for this file only
+        let dir = target.join("vortrag");
+        std::fs::create_dir(&dir).unwrap();
+        manifest::save(&dir, &manifest::Manifest::new(&url, "0.1.0", "now")).unwrap();
+        let c = check_rows(&target, &rows, &picked);
+        assert_eq!(c[0].target_state, Some(TargetState::Resume));
+        let c = check_rows(
+            &target,
+            &[row("1", "https://a.example/x", "vortrag")],
+            &picked,
+        );
+        assert_eq!(c[0].target_reason, Some(TargetReason::Exists));
+        // not picked: no source at all – and the file is gone: it says so
+        let c = check_rows(&target, &rows, &|_| false);
+        assert_eq!(
+            (c[0].kind, c[0].url_reason),
+            (None, Some(UrlReason::Invalid))
+        );
+        std::fs::remove_file(&video).unwrap();
+        let c = check_rows(&target, &rows, &picked);
+        assert_eq!(c[0].url_reason, Some(UrlReason::FileMissing));
+        assert_eq!(
+            serde_json::to_value(&c[0]).unwrap()["urlReason"],
+            "fileMissing"
+        );
+    }
+
+    #[test]
     fn without_a_target_folder_nothing_is_fine() {
         let d = tempdir().unwrap();
         let c = check_rows(
             &d.path().join("missing"),
             &[row("1", "https://a.example", "x")],
+            &|_| false,
         );
         assert_eq!(c[0].target_reason, Some(TargetReason::DirMissing));
         assert!(!c[0].ok);
-        let c = check_rows(Path::new("relative"), &[row("1", "https://a.example", "x")]);
+        let c = check_rows(
+            Path::new("relative"),
+            &[row("1", "https://a.example", "x")],
+            &|_| false,
+        );
         assert_eq!(c[0].target_reason, Some(TargetReason::DirMissing));
     }
 

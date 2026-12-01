@@ -20,8 +20,11 @@ pub const MAX_ERROR: usize = 300;
 /// The programs a run uses – found by Rust, never named by the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Programs {
+    /// Empty when yt-dlp is missing and no row of the job needs it (files only).
     pub yt_dlp: PathBuf,
     pub ffmpeg: PathBuf,
+    /// Next to ffmpeg; only needed for video files of this machine.
+    pub ffprobe: Option<PathBuf>,
     /// `deno` | `node` and its path.
     pub js_runtime: Option<(String, PathBuf)>,
 }
@@ -258,6 +261,7 @@ mod tests {
         Programs {
             yt_dlp: "/opt/homebrew/bin/yt-dlp".into(),
             ffmpeg: "/opt/homebrew/bin/ffmpeg".into(),
+            ffprobe: None,
             js_runtime: Some(("deno".into(), "/opt/homebrew/bin/deno".into())),
         }
     }

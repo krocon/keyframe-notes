@@ -19,6 +19,7 @@ function check(over: Partial<RowCheck> = {}): RowCheck {
   return {
     id: 'r1',
     url: 'https://a.example/',
+    kind: 'url',
     urlReason: null,
     targetReason: null,
     targetState: 'new',

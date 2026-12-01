@@ -22,6 +22,8 @@ pub enum UrlReason {
     /// `https://user:password@…` – a secret would end up in a manifest.
     Credentials,
     TooLong,
+    /// A file the user picked is gone, or no plain video file any more (`sources.rs`).
+    FileMissing,
 }
 
 /// One URL as typed → its normalised form.

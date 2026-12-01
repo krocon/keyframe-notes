@@ -13,6 +13,9 @@
 
 ## 1. Stand
 
+- **Prompt 003 (lokale Videodateien) ist umgesetzt** (`prompts/done/003-lokale-videodateien*.md`): Eine Zeile kann
+  eine Videodatei dieses Rechners nennen, gewählt über einen Dateidialog in Rust; ohne Netz und ohne yt-dlp. Mit
+  dem echten ffprobe/ffmpeg an `.work/video/video.webm` gelaufen (`real_file`).
 - **Prompt 002 (Sprechtext lokal mit Whisper) ist umgesetzt** (`prompts/done/002-whisper*.md`): zweite Quelle für die
   Stufe `transcript`, wenn YouTube keine Untertitel hat – `whisper-cli` (whisper.cpp) mit einem Modell des Nutzers.
   Nur mit nachgestelltem Programm getestet; auf Marcs Mac ist kein `whisper-cli` installiert.
@@ -40,7 +43,7 @@
 | Version | `pnpm version:check`, `pnpm version:set X.Y.Z` (Quelle `package.json`) |
 | Alles prüfen | `pnpm check` |
 | Debug-Build | `pnpm tauri build --debug --no-bundle`; als `.app`: `pnpm tauri build --debug --bundles app` |
-| Echte Programme (ohne `pnpm check`) | in `src-tauri/`: `cargo test probe_this_machine -- --ignored --nocapture` · `KN_E2E_TARGET=<Ordner> cargo test real_run -- --ignored --nocapture` (lädt das Testvideo; mit `KN_E2E_PROVIDER=claudeCli` schreibt die Claude-CLI die KI-Texte) · `… cargo test real_cancel …` · `KN_FRAMES=<Datei> cargo test the_test_video -- --ignored` |
+| Echte Programme (ohne `pnpm check`) | in `src-tauri/`: `cargo test probe_this_machine -- --ignored --nocapture` · `KN_E2E_TARGET=<Ordner> cargo test real_run -- --ignored --nocapture` (lädt das Testvideo; mit `KN_E2E_PROVIDER=claudeCli` schreibt die Claude-CLI die KI-Texte) · `… cargo test real_cancel …` · `KN_FRAMES=<Datei> cargo test the_test_video -- --ignored` · `KN_E2E_TARGET=<Ordner> KN_E2E_FILE=<Video> cargo test real_file -- --ignored --nocapture` (lokale Datei, ohne Netz) |
 
 Nicht ausführbare Checks im Abschlussbericht mit Grund nennen. Port 1421, damit Files and Folders (1420) daneben
 laufen kann.
@@ -81,6 +84,8 @@ src-tauri/                   Rust (Tauri 2)
   src/commands.rs            dünne Command-Schicht (`blocking`, `job_env`, Test `command_rules`)
   src/error.rs               AppError (serde snake_case)
   src/urls.rs, target.rs     URL prüfen; Targetname, Prüfung der ganzen Liste, „gehört der Ordner uns?“
+  src/sources.rs             Quelle einer Zeile: URL oder im Dialog gewählte Videodatei (`PickedFiles`, `file://`)
+  src/ffprobe.rs             ffprobe (neben ffmpeg) für lokale Dateien: Argumente, Ausgabe feindlich lesen
   src/manifest.rs            `keyframe-notes.json` (Schema v1), Stufen und ihre Zustände
   src/settings.rs            `settings.json` (Schema v1), `production-rules.md`
   src/proc.rs                Programm starten: ohne Shell, saubere Umgebung, Abbruch, Zeitlimit
@@ -94,7 +99,7 @@ src-tauri/                   Rust (Tauri 2)
   src/ai/                    request.rs (Anfragen, Nachbau-Prompt), anthropic.rs, claude_cli.rs
   src/secrets.rs             Schlüsselbund, `Secret`
   src/result.rs              Ergebnis fürs Fenster: Texte per Art, Bilder über Tokens
-  src/tools/, platform/      Programme finden; Prozessgruppen
+  src/tools/, platform/      Programme finden; Prozessgruppen; große Dateien klonen/kopieren (`files.rs`)
   src/text.rs, time.rs, fs_atomic.rs, about.rs
   capabilities/default.json  nur core:default
 scripts/                     version.mjs, architecture.test.mjs (Regeln aus §4 am Quelltext)
@@ -125,6 +130,12 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
 - **Programmpfade** kommen nur aus der Suche oder aus den Einstellungen (`tools.*Path`: vom Nutzer im Dialog
   eingetragen, absolut, lokal, ausführbar) – nie mit einem Aufruf (Job, Command). Offene Frage aus dem Review 001:
   die Pfade über einen Dateidialog in Rust setzen statt als Text aus dem Fenster (`TODO.md`).
+- **Videodateien als Quelle** kommen nur über `pick_video_files` (Dialog in Rust). Rust merkt sich die gewählten
+  Pfade für die Sitzung (`sources::PickedFiles`); ein Text gilt nur als Datei, wenn er **genau** ein gemerkter Pfad
+  ist – sonst ist er eine (ungültige) URL und wird nie angefasst. Im Manifest steht die Datei als `file://`-Adresse;
+  gelesen wird immer der Pfad aus der Zeile, nie der aus einem Manifest. Die Quelldatei wird nur gelesen.
+- **ffmpeg und ffprobe lesen nur lokale Dateien:** jede Eingabe bekommt `-protocol_whitelist file` (`ffmpeg::input`),
+  angenommen werden nur Endungen echter Videocontainer (`sources::VIDEO_EXTENSIONS`).
 - **Neue Pfade zu Dateien des Nutzers setzt nur ein Dateidialog in Rust** (seit 002: `whisper.modelPath` über
   `pick_whisper_model`). `save_settings` übernimmt solche Felder nicht aus dem Fenster
   (`settings::save_from_window`).

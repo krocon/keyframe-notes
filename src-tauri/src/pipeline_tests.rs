@@ -12,6 +12,11 @@ use tempfile::{TempDir, tempdir};
 
 pub(crate) const URL: &str = "https://www.youtube.com/watch?v=abc123";
 
+/// The source every test video has unless it says otherwise.
+pub(crate) fn url_source() -> Source {
+    Source::Url(URL.into())
+}
+
 const YT_DLP: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 printf '%s\n' "$*" >> "$here/yt-calls.log"
@@ -112,6 +117,16 @@ const SPOKEN: [(u64, u64, &str); 11] = [
     (6800, 7200, " dritte."),
 ];
 
+/// `ffprobe`: prints what the file next to it says (or fails).
+const FFPROBE: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+printf '%s\n' "$*" >> "$here/ffprobe-calls.log"
+if [ -f "$here/ffprobe-fail" ]; then echo "x.mp4: Invalid data found when processing input" >&2; exit 1; fi
+cat "$here/ffprobe.json"
+"#;
+
+const PROBED: &str = r#"{"streams":[{"codec_type":"video","width":1280,"height":720,"avg_frame_rate":"25/1","disposition":{"attached_pic":0}},{"codec_type":"audio"}],"format":{"duration":"9.000000"}}"#;
+
 const VTT: &str = "WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nWillkommen zu diesem Probevideo über Ordner,\n\n\
 00:00:03.100 --> 00:00:05.000\nhier steht die zweite Seite mit ihrem eigenen Text.\n\n\
 00:00:06.200 --> 00:00:08.000\nUnd zum Schluss die dritte Seite, danach ist Ende.\n";
@@ -163,12 +178,13 @@ impl Fixture {
         let target = tmp.path().join("ziel ordner");
         std::fs::create_dir(&bin).unwrap();
         std::fs::create_dir(&target).unwrap();
-        for (name, body) in [("yt-dlp", YT_DLP), ("ffmpeg", FFMPEG)] {
+        for (name, body) in [("yt-dlp", YT_DLP), ("ffmpeg", FFMPEG), ("ffprobe", FFPROBE)] {
             let p = bin.join(name);
             std::fs::write(&p, body).unwrap();
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         std::fs::write(bin.join("probe.txt"), PROBE).unwrap();
+        std::fs::write(bin.join("ffprobe.json"), PROBED).unwrap();
         std::fs::write(bin.join("vtt"), VTT).unwrap();
         // three pages, three seconds each at two frames per second
         let mut frames = Vec::new();
@@ -200,6 +216,18 @@ impl Fixture {
         Whisper { program, model }
     }
 
+    /// A video file somewhere on this machine – what the user picks in the dialog.
+    pub(crate) fn local_video(&self, name: &str) -> Source {
+        let dir = self.bin.parent().unwrap().join("meine videos ü");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, b"local video bytes").unwrap();
+        Source::File {
+            url: crate::sources::file_url(&path).unwrap(),
+            path,
+        }
+    }
+
     /// The video has no subtitles of its own language.
     pub(crate) fn without_subtitles(&self) {
         std::fs::write(
@@ -224,6 +252,7 @@ impl Fixture {
             programs: Programs {
                 yt_dlp: self.bin.join("yt-dlp"),
                 ffmpeg: self.bin.join("ffmpeg"),
+                ffprobe: Some(self.bin.join("ffprobe")),
                 js_runtime: None,
             },
             whisper: None,
@@ -247,7 +276,14 @@ impl Fixture {
 
     fn run(&self, env: &Env, name: &str) -> (Result<Option<AppError>, AppError>, Seen) {
         let seen = Seen::default();
-        let r = run_video(env, &self.target, name, URL, &Cancel::new(), &seen);
+        let r = run_video(
+            env,
+            &self.target,
+            name,
+            &url_source(),
+            &Cancel::new(),
+            &seen,
+        );
         (r, seen)
     }
 
@@ -403,8 +439,17 @@ fn a_run_writes_every_artefact() {
     );
     assert!(ff[0].contains("-i video.webm") && ff[0].ends_with("pipe:1"));
     // the first page stands from 0 s to 2.5 s: its picture is the frame before the last one
-    assert!(ff[1].contains("-ss 2.000 -i video.webm"), "{}", ff[1]);
-    assert!(ff[2].contains("-ss 5.000 -i video.webm"), "{}", ff[2]);
+    assert!(
+        ff[1].contains("-ss 2.000 -protocol_whitelist file -i video.webm"),
+        "{}",
+        ff[1]
+    );
+    assert!(ff[2].contains("-ss 5.000 -protocol_whitelist file -i video.webm"));
+    assert!(
+        ff.iter()
+            .all(|c| c.matches("-protocol_whitelist file -i ").count() == 1),
+        "every input is read as a local file and nothing else"
+    );
 }
 
 #[test]
@@ -929,7 +974,14 @@ fn cancelling_the_recogniser_leaves_nothing_half_and_a_later_start_catches_up() 
     let cancel = Cancel::new();
     let watcher = cancel_when(f.bin.join("whisper-started"), cancel.clone());
     let start = Instant::now();
-    let r = run_video(&env, &f.target, "v", URL, &cancel, &Seen::default());
+    let r = run_video(
+        &env,
+        &f.target,
+        "v",
+        &url_source(),
+        &cancel,
+        &Seen::default(),
+    );
     watcher.join().unwrap();
     assert_eq!(r.unwrap_err().code, AppErrorCode::Cancelled);
     assert!(
@@ -992,6 +1044,226 @@ fn the_recogniser_of_a_run_needs_a_program_that_answers_and_a_model() {
     );
 }
 
+fn run_source(
+    f: &Fixture,
+    env: &Env,
+    name: &str,
+    source: &Source,
+) -> (Result<Option<AppError>, AppError>, Seen) {
+    let seen = Seen::default();
+    let r = run_video(env, &f.target, name, source, &Cancel::new(), &seen);
+    (r, seen)
+}
+
+#[test]
+fn a_video_file_of_this_machine_becomes_a_folder_without_the_network() {
+    let f = Fixture::new();
+    let source = f.local_video("Mein Vortrag 2026.MP4");
+    let file = source.file().unwrap().to_path_buf();
+    let env = whisper_env(&f, None);
+    let (r, seen) = run_source(&f, &env, "vortrag", &source);
+    assert_eq!(r.unwrap(), None);
+    let dir = f.dir("vortrag");
+    assert_eq!(
+        files(&dir),
+        [
+            "ai",
+            "keyframe-notes.json",
+            "notes.md",
+            "slides",
+            "transcript.json",
+            "transcript.md",
+            "video.mp4"
+        ]
+    );
+    assert_eq!(
+        std::fs::read(dir.join("video.mp4")).unwrap(),
+        b"local video bytes"
+    );
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        b"local video bytes",
+        "the source is only read"
+    );
+    let m = f.manifest("vortrag");
+    assert_eq!(m.source.url, source.url());
+    assert!(
+        m.source.url.starts_with("file:///")
+            && m.source.url.ends_with("/Mein%20Vortrag%202026.MP4")
+    );
+    assert_eq!(m.source.video_id, "");
+    assert_eq!(m.video.title, "Mein Vortrag 2026");
+    assert_eq!(m.video.file.as_deref(), Some("video.mp4"));
+    assert_eq!(
+        (
+            m.video.duration_seconds,
+            m.video.width,
+            m.video.height,
+            m.video.fps
+        ),
+        (9.0, 1280, 720, 25.0)
+    );
+    assert_eq!(
+        m.video.language.as_deref(),
+        Some("de"),
+        "what the recogniser detected"
+    );
+    assert_eq!(m.stage(StageId::Probe).extra["local"], true);
+    let copied = &m.stage(StageId::Download).extra;
+    assert!(copied["copied"] == "clone" || copied["copied"] == "copy");
+    assert_eq!(copied["bytes"], 17);
+    assert_eq!(m.stage(StageId::Transcript).extra["source"], "whisper");
+    assert_eq!(
+        states(&m),
+        [
+            StageState::Done,
+            StageState::Done,
+            StageState::Done,
+            StageState::Done,
+            StageState::Done,
+            StageState::NeedsAi,
+            StageState::NeedsAi
+        ]
+    );
+    // nothing went to the network, and ffprobe read the file as a file
+    assert!(f.calls("yt-calls.log").is_empty());
+    let probes = f.calls("ffprobe-calls.log");
+    assert_eq!(probes.len(), 1);
+    assert!(probes[0].contains("-protocol_whitelist file "));
+    assert!(probes[0].ends_with(&format!("-i {}", file.display())));
+    assert!(
+        f.calls("ff-calls.log")
+            .iter()
+            .all(|c| c.contains("-i video.mp4") || c.contains("-i slides/"))
+    );
+    assert_eq!(
+        *seen.video.lock().unwrap(),
+        Some(("Mein Vortrag 2026".to_string(), 9.0))
+    );
+    // the request for the AI knows the title – and not where the file lies
+    let request = std::fs::read_to_string(dir.join("ai/summary.request.md")).unwrap();
+    assert!(request.contains("Mein Vortrag 2026"));
+    assert!(!request.contains("meine videos") && !request.contains("file://"));
+
+    // a second start: nothing is probed, copied or recognised again
+    let (r, _) = run_source(&f, &env, "vortrag", &source);
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(f.calls("ffprobe-calls.log").len(), 1);
+    assert_eq!(f.calls("whisper-calls.log").len(), 1);
+    // another file, or a URL, for the same folder: not ours for that source
+    let other = f.local_video("Anderes.mp4");
+    for foreign in [other, url_source()] {
+        let (r, _) = run_source(&f, &env, "vortrag", &foreign);
+        assert_eq!(r.unwrap_err().code, AppErrorCode::TargetExists);
+    }
+    assert_eq!(
+        std::fs::read(dir.join("video.mp4")).unwrap(),
+        b"local video bytes"
+    );
+}
+
+#[test]
+fn a_video_file_without_a_recogniser_has_no_transcript_and_a_file_that_is_no_video_fails() {
+    let f = Fixture::new();
+    let source = f.local_video("stumm.webm");
+    let (r, _) = run_source(&f, &f.env(None), "v", &source);
+    assert_eq!(r.unwrap(), None);
+    let m = f.manifest("v");
+    let t = m.stage(StageId::Transcript);
+    assert_eq!(
+        (t.state, t.reason.as_deref()),
+        (StageState::Missing, Some("no_subtitles_local"))
+    );
+    assert_eq!(m.stage(StageId::Notes).state, StageState::Done);
+    assert_eq!(m.video.file.as_deref(), Some("video.webm"));
+    assert_eq!(m.video.language, None);
+    assert!(f.calls("yt-calls.log").is_empty());
+
+    // ffprobe finds no moving picture in it
+    let f = Fixture::new();
+    std::fs::write(
+        f.bin.join("ffprobe.json"),
+        r#"{"streams":[{"codec_type":"audio"}],"format":{"duration":"3"}}"#,
+    )
+    .unwrap();
+    let (r, _) = run_source(&f, &f.env(None), "v", &f.local_video("nur-ton.mp4"));
+    let e = r.unwrap().unwrap();
+    assert_eq!(e.code, AppErrorCode::DownloadFailed);
+    assert_eq!(e.message, "The file is no video we can read: NoVideo");
+    let m = f.manifest("v");
+    assert_eq!(m.stage(StageId::Probe).state, StageState::Failed);
+    assert_eq!(
+        m.stage(StageId::Download).reason.as_deref(),
+        Some("no_probe")
+    );
+    assert!(!f.dir("v").join("video.mp4").exists());
+
+    // ffprobe cannot read it at all
+    let f = Fixture::new();
+    f.flag("ffprobe-fail", true);
+    let (r, _) = run_source(&f, &f.env(None), "v", &f.local_video("kaputt.mp4"));
+    assert!(r.unwrap().unwrap().message.contains("Invalid data"));
+
+    // no ffprobe next to ffmpeg: that is what is missing – and a URL does not need it
+    let f = Fixture::new();
+    let mut env = f.env(None);
+    env.programs.ffprobe = None;
+    let (r, _) = run_source(&f, &env, "v", &f.local_video("a.mp4"));
+    let e = r.unwrap().unwrap();
+    assert_eq!(
+        (e.code, e.message.as_str()),
+        (
+            AppErrorCode::ToolMissing,
+            "ffprobe was not found next to ffmpeg"
+        )
+    );
+    let (r, _) = run_source(&f, &env, "aus dem netz", &url_source());
+    assert_eq!(r.unwrap(), None);
+}
+
+#[test]
+fn a_copy_that_was_interrupted_leaves_no_video_and_the_next_start_copies_again() {
+    let f = Fixture::new();
+    let source = f.local_video("lang.mkv");
+    // cancelled before the copy starts: the probe is done, no video
+    let cancel = Cancel::new();
+    struct CancelAfterProbe<'a>(&'a Cancel);
+    impl Reporter for CancelAfterProbe<'_> {
+        fn stage(
+            &self,
+            stage: StageId,
+            state: StageState,
+            _: Option<Progress>,
+            _: Option<&AppError>,
+        ) {
+            if stage == StageId::Probe && state == StageState::Done {
+                self.0.cancel();
+            }
+        }
+        fn video(&self, _: &str, _: f64) {}
+    }
+    let r = run_video(
+        &f.env(None),
+        &f.target,
+        "v",
+        &source,
+        &cancel,
+        &CancelAfterProbe(&cancel),
+    );
+    assert_eq!(r.unwrap_err().code, AppErrorCode::Cancelled);
+    let dir = f.dir("v");
+    assert!(!dir.join("video.mkv").exists() && !dir.join(".tmp").exists());
+    // a half video of a run that died is not taken for the video
+    std::fs::write(dir.join("video.mkv"), b"half").unwrap();
+    let (r, _) = run_source(&f, &f.env(None), "v", &source);
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(
+        std::fs::read(dir.join("video.mkv")).unwrap(),
+        b"local video bytes"
+    );
+    assert_eq!(f.calls("ffprobe-calls.log").len(), 1, "the probe was kept");
+}
+
 #[test]
 fn a_foreign_folder_is_never_touched() {
     let f = Fixture::new();
@@ -1014,7 +1286,7 @@ fn a_foreign_folder_is_never_touched() {
         &f.env(None),
         &f.target,
         "v",
-        "https://www.youtube.com/watch?v=other",
+        &Source::Url("https://www.youtube.com/watch?v=other".into()),
         &Cancel::new(),
         &seen,
     );
@@ -1029,7 +1301,7 @@ fn a_foreign_folder_is_never_touched() {
         &f.env(None),
         &f.target.join("weg"),
         "v",
-        URL,
+        &url_source(),
         &Cancel::new(),
         &seen,
     );
@@ -1054,7 +1326,14 @@ fn cancelling_the_download_leaves_no_video_and_the_next_start_goes_on() {
     let cancel = Cancel::new();
     let watcher = cancel_when(f.dir("v").join("video.webm.part"), cancel.clone());
     let start = Instant::now();
-    let r = run_video(&f.env(None), &f.target, "v", URL, &cancel, &Seen::default());
+    let r = run_video(
+        &f.env(None),
+        &f.target,
+        "v",
+        &url_source(),
+        &cancel,
+        &Seen::default(),
+    );
     watcher.join().unwrap();
     assert_eq!(r.unwrap_err().code, AppErrorCode::Cancelled);
     assert!(
@@ -1089,7 +1368,14 @@ fn cancelling_the_slides_leaves_no_slides_folder() {
     f.flag("analysis-hang", true);
     let cancel = Cancel::new();
     let watcher = cancel_when(f.bin.join("analysis-started"), cancel.clone());
-    let r = run_video(&f.env(None), &f.target, "v", URL, &cancel, &Seen::default());
+    let r = run_video(
+        &f.env(None),
+        &f.target,
+        "v",
+        &url_source(),
+        &cancel,
+        &Seen::default(),
+    );
     watcher.join().unwrap();
     assert_eq!(r.unwrap_err().code, AppErrorCode::Cancelled);
     let dir = f.dir("v");
@@ -1369,7 +1655,7 @@ fn the_programs_of_a_run_come_from_the_search() {
         js_runtime: tool("/b/deno", "2.9.8", Some("deno")),
         ..ToolsReport::default()
     };
-    let (p, v) = programs_from(&report).unwrap();
+    let (p, v) = programs_from(&report, Needs { yt_dlp: true }).unwrap();
     assert_eq!(
         p.js_runtime,
         Some(("deno".to_string(), PathBuf::from("/b/deno")))
@@ -1380,17 +1666,40 @@ fn the_programs_of_a_run_come_from_the_search() {
     );
     // a runtime that is too old is not passed on; without ffmpeg nothing starts
     report.js_runtime.state = ToolState::TooOld;
-    assert_eq!(programs_from(&report).unwrap().0.js_runtime, None);
+    assert_eq!(
+        programs_from(&report, Needs { yt_dlp: true })
+            .unwrap()
+            .0
+            .js_runtime,
+        None
+    );
     report.ffmpeg.state = ToolState::Failed;
     assert_eq!(
-        programs_from(&report).unwrap_err().code,
+        programs_from(&report, Needs { yt_dlp: true })
+            .unwrap_err()
+            .code,
         AppErrorCode::ToolMissing
     );
     report.ffmpeg = ToolStatus::default();
     assert_eq!(
-        programs_from(&report).unwrap_err().message,
+        programs_from(&report, Needs { yt_dlp: true })
+            .unwrap_err()
+            .message,
         "ffmpeg was not found"
     );
+    // a job of video files only starts without yt-dlp – never without ffmpeg
+    report.ffmpeg = tool("/b/ffmpeg", "9.1", None);
+    report.yt_dlp = ToolStatus::default();
+    assert_eq!(
+        programs_from(&report, Needs { yt_dlp: true })
+            .unwrap_err()
+            .message,
+        "yt-dlp was not found"
+    );
+    let (p, _) = programs_from(&report, Needs { yt_dlp: false }).unwrap();
+    assert_eq!(p.yt_dlp, PathBuf::new());
+    assert_eq!(p.ffmpeg, PathBuf::from("/b/ffmpeg"));
+    assert_eq!(p.ffprobe, None, "there is no /b/ffprobe on this machine");
 }
 
 /// `KN_E2E_PROVIDER=claudeCli` lets the local Claude CLI write the two AI texts.
@@ -1422,7 +1731,7 @@ fn real_cancel() {
         &tool_env,
         crate::tools::today_days(),
     );
-    let (programs, mut tool_versions) = programs_from(&report).unwrap();
+    let (programs, mut tool_versions) = programs_from(&report, Needs { yt_dlp: true }).unwrap();
     // `KN_WHISPER_MODEL=<file>`: videos without subtitles are recognised by whisper.cpp
     let whisper = std::env::var("KN_WHISPER_MODEL")
         .ok()
@@ -1472,7 +1781,7 @@ fn real_cancel() {
         &env,
         &target,
         "real-cancel",
-        &url,
+        &Source::Url(url.clone()),
         &cancel,
         &Seen::default(),
     );
@@ -1542,7 +1851,7 @@ fn real_run() {
         &tool_env,
         crate::tools::today_days(),
     );
-    let (programs, mut tool_versions) = programs_from(&report).unwrap();
+    let (programs, mut tool_versions) = programs_from(&report, Needs { yt_dlp: true }).unwrap();
     // `KN_WHISPER_MODEL=<file>`: videos without subtitles are recognised by whisper.cpp
     let whisper = std::env::var("KN_WHISPER_MODEL")
         .ok()
@@ -1566,7 +1875,14 @@ fn real_run() {
     };
     let seen = Seen::default();
     let start = Instant::now();
-    let r = run_video(&env, &target, "real-run", &url, &Cancel::new(), &seen);
+    let r = run_video(
+        &env,
+        &target,
+        "real-run",
+        &Source::Url(url.clone()),
+        &Cancel::new(),
+        &seen,
+    );
     println!(
         "{:?} in {:.0}s; stages {:?}",
         r,
@@ -1587,5 +1903,83 @@ fn real_run() {
     assert_eq!(r.unwrap(), None);
     assert!(
         m.is_done(StageId::Download) && m.is_done(StageId::Slides) && m.is_done(StageId::Notes)
+    );
+}
+
+/// A video file of this machine with the real ffprobe and ffmpeg – no network, no yt-dlp:
+/// `KN_E2E_TARGET=<folder> KN_E2E_FILE=<video> cargo test real_file -- --ignored --nocapture`
+/// (`KN_WHISPER_MODEL=<file>` adds the transcript).
+#[test]
+#[ignore = "needs ffmpeg, ffprobe and a video file"]
+fn real_file() {
+    let target = PathBuf::from(std::env::var("KN_E2E_TARGET").expect("KN_E2E_TARGET"));
+    let file = PathBuf::from(std::env::var("KN_E2E_FILE").expect("KN_E2E_FILE"));
+    let before = std::fs::metadata(&file).unwrap();
+    let source = Source::File {
+        url: crate::sources::file_url(&file).expect("an absolute path"),
+        path: file.clone(),
+    };
+    let tool_env = crate::tools::env::tool_env();
+    let report = crate::tools::report(
+        &crate::tools::ToolSettings::default(),
+        &crate::tools::path_dirs(&tool_env),
+        &tool_env,
+        crate::tools::today_days(),
+    );
+    let (programs, mut tool_versions) = programs_from(&report, Needs { yt_dlp: false }).unwrap();
+    assert!(programs.ffprobe.is_some(), "ffprobe next to ffmpeg");
+    let whisper = std::env::var("KN_WHISPER_MODEL")
+        .ok()
+        .and_then(|m| whisper_from(&report, &m));
+    if whisper.is_some() {
+        tool_versions.whisper = report.whisper.version.clone().unwrap_or_default();
+    }
+    let env = Env {
+        programs,
+        whisper,
+        child_env: proc::child_env(&tool_env),
+        app_version: "0.1.0".into(),
+        tool_versions,
+        max_height: 1080,
+        slides: SlideParams::default(),
+        ai_language: AiLanguage::Video,
+        ai_images: false,
+        ai_model: "claude-opus-5-5".into(),
+        provider: None,
+        production_rules: String::new(),
+    };
+    let dir = target.join("real-file");
+    let _ = std::fs::remove_dir_all(&dir);
+    let seen = Seen::default();
+    let start = Instant::now();
+    let r = run_video(&env, &target, "real-file", &source, &Cancel::new(), &seen);
+    let m = manifest::load(&dir).unwrap().unwrap();
+    println!(
+        "{:?} in {:.0}s; title «{}», {} s, {}x{} @ {} fps; download {:?}; slides {:?}; transcript {:?}",
+        r,
+        start.elapsed().as_secs_f64(),
+        m.video.title,
+        m.video.duration_seconds,
+        m.video.width,
+        m.video.height,
+        m.video.fps,
+        m.stage(StageId::Download).extra,
+        m.stage(StageId::Slides).extra.get("count"),
+        (
+            m.stage(StageId::Transcript).state,
+            &m.stage(StageId::Transcript).reason
+        ),
+    );
+    assert_eq!(r.unwrap(), None);
+    assert!(
+        m.is_done(StageId::Download) && m.is_done(StageId::Slides) && m.is_done(StageId::Notes)
+    );
+    let copy = dir.join(m.video.file.as_deref().unwrap());
+    assert_eq!(std::fs::metadata(&copy).unwrap().len(), before.len());
+    let after = std::fs::metadata(&file).unwrap();
+    assert_eq!(
+        (after.len(), after.modified().unwrap()),
+        (before.len(), before.modified().unwrap()),
+        "the source is untouched"
     );
 }

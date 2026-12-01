@@ -1,7 +1,7 @@
 # Keyframe Notes
 
-Desktop-App, die aus YouTube-Videos **einen Ordner mit normalen Dateien** macht. Man gibt mehrere URLs an und für
-jede einen Targetnamen; im TARGET-Ordner entsteht je Video ein Unterordner mit
+Desktop-App, die aus YouTube-Videos – oder aus Videodateien auf dem eigenen Rechner – **einen Ordner mit normalen
+Dateien** macht. Man gibt mehrere URLs oder Dateien an und für jede einen Targetnamen; im TARGET-Ordner entsteht je Video ein Unterordner mit
 
 - dem **Video**,
 - den **Slides** (Standbilder der wichtigen Seiten),
@@ -14,7 +14,7 @@ Rust; Tabellen sind [GuiExpert Tables](https://github.com/guiexperttable/mono), 
 
 ## Stand
 
-Umgesetzt sind der erste Durchstich (Prompt 001) und der Sprechtext per Whisper (002):
+Umgesetzt sind der erste Durchstich (Prompt 001), der Sprechtext per Whisper (002) und lokale Videodateien (003):
 
 - ✅ Liste der Videos: URL und Targetname je Zeile, Prüfung ohne Netz (ungültige URL, doppelter Name, fremder
   Ordner), „Aus Zwischenablage einfügen“, „Namen vorschlagen“
@@ -25,7 +25,9 @@ Umgesetzt sind der erste Durchstich (Prompt 001) und der Sprechtext per Whisper 
 - ✅ Videos ohne Untertitel: Sprechtext lokal mit **whisper.cpp** (`whisper-cli`) und einem Modell des Nutzers –
   mit Wortzeiten, damit die Mitschrift einen Satz am Seitenwechsel teilt. Bisher nur mit nachgestelltem Programm
   getestet (auf dem Entwicklungsrechner ist kein `whisper-cli` installiert)
-- ⏳ Noch nicht: lokale Videodateien, Slides von Hand aussortieren, Pakete –
+- ✅ **Videodateien dieses Rechners** als Quelle („Dateien hinzufügen…“): ohne Netz und ohne yt-dlp; das Video
+  wird in den Ordner kopiert (auf APFS als Klon ohne Platzbedarf), der Sprechtext kommt von Whisper
+- ⏳ Noch nicht: Slides von Hand aussortieren, Pakete –
   siehe [`prompts/README.md`](prompts/README.md)
 
 Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind nicht gebaut.
@@ -34,7 +36,7 @@ Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind 
 
 ```
 TARGET/<targetname>/
-  keyframe-notes.json     Manifest: URL, Titel, Dauer, Stufen mit Zustand, Werkzeugversionen
+  keyframe-notes.json     Manifest: Quelle (URL oder Datei), Titel, Dauer, Stufen mit Zustand, Werkzeugversionen
   video.<ext>             das Video
   subtitles.<spur>.vtt    die Untertitel, wie YouTube sie liefert
   transcript.json / .md   Sprechtext in Segmenten (bei Whisper mit der Zeit jedes Worts) / in Absätzen
@@ -48,7 +50,8 @@ TARGET/<targetname>/
 ## Voraussetzungen
 
 - Node ≥ 22.22.3, pnpm 10, Rust stable ≥ 1.93
-- `yt-dlp` und `ffmpeg` (macOS: `brew install yt-dlp ffmpeg`), empfohlen `deno`. Keyframe Notes sucht diese
+- `yt-dlp` und `ffmpeg` mit `ffprobe` (macOS: `brew install yt-dlp ffmpeg`), empfohlen `deno`. Für Videodateien
+  des eigenen Rechners genügt ffmpeg. Keyframe Notes sucht diese
   Programme nur – es lädt, installiert und aktualisiert sie nie.
 - Optional, für Videos ohne Untertitel: `whisper-cli` aus whisper.cpp (macOS: `brew install whisper-cpp`) und eine
   Modelldatei `ggml-*.bin`, die man selbst lädt und in den Einstellungen unter „Spracherkennung“ wählt.

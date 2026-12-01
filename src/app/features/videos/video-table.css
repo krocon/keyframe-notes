@@ -37,6 +37,11 @@ app-video-table {
       border-color: var(--color-input-border);
     }
 
+    /* a file the user picked: a path to look at, not a field to type in */
+    &.kn-input-file {
+      color: var(--color-muted);
+    }
+
     &:focus {
       border-color: var(--color-focus);
       background: var(--color-input-bg);

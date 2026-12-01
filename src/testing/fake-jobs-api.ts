@@ -1,10 +1,18 @@
 import { JobsApi } from '../app/core/jobs/jobs-api';
-import { JobEvent, JobSpec, RowCheck, RowInput, UrlLines } from '../app/core/jobs/jobs.models';
+import {
+  JobEvent,
+  JobSpec,
+  PickedFile,
+  RowCheck,
+  RowInput,
+  UrlLines,
+} from '../app/core/jobs/jobs.models';
 
 export function okCheck(id: string, over: Partial<RowCheck> = {}): RowCheck {
   return {
     id,
     url: 'https://a.example/',
+    kind: 'url',
     urlReason: null,
     targetReason: null,
     targetState: 'new',
@@ -28,6 +36,8 @@ export class FakeJobsApi extends JobsApi {
   readonly started: { spec: JobSpec; onEvent: (e: JobEvent) => void }[] = [];
   readonly cancelled: number[] = [];
   lines: UrlLines = { urls: [], skipped: 0 };
+  /** What the file dialog "returns". */
+  picked: PickedFile[] = [];
   startError: unknown = null;
 
   checkRows(targetDir: string, rows: readonly RowInput[]): Promise<RowCheck[]> {
@@ -42,6 +52,13 @@ export class FakeJobsApi extends JobsApi {
 
   async parseUrlLines(): Promise<UrlLines> {
     return this.lines;
+  }
+
+  async pickVideoFiles(): Promise<PickedFile[]> {
+    if (this.startError) {
+      throw this.startError;
+    }
+    return this.picked;
   }
 
   async start(spec: JobSpec, onEvent: (e: JobEvent) => void): Promise<number> {

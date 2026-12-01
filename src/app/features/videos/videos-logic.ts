@@ -12,7 +12,10 @@ import { VIDEOS_TEXTS } from './videos-texts';
 /** One row of the list. Pure data – everything shown is derived from it. */
 export interface VideoRow {
   readonly id: string;
+  /** The URL as typed – or, for a file, the opaque text Rust handed out for it. */
   readonly url: string;
+  /** The source is a video file the user picked in the dialog (its text cannot be edited). */
+  readonly file: boolean;
   readonly targetName: string;
   readonly title: string | null;
   readonly durationSeconds: number | null;
@@ -29,10 +32,11 @@ export interface VideoRow {
   readonly cancelled: boolean;
 }
 
-export function newRow(id: string, url = '', targetName = ''): VideoRow {
+export function newRow(id: string, url = '', targetName = '', file = false): VideoRow {
   return {
     id,
     url,
+    file,
     targetName,
     title: null,
     durationSeconds: null,
@@ -51,13 +55,18 @@ export function isBlank(row: VideoRow): boolean {
   return row.url.trim() === '' && row.targetName.trim() === '';
 }
 
+/** What Rust gets as the source: a URL without the blanks around it, a file exactly as it is. */
+export function sourceOf(row: VideoRow): string {
+  return row.file ? row.url : row.url.trim();
+}
+
 export function toInput(row: VideoRow): RowInput {
-  return { id: row.id, url: row.url.trim(), targetName: row.targetName };
+  return { id: row.id, url: sourceOf(row), targetName: row.targetName };
 }
 
 /** The check belongs to the row as it is now. */
 export function checkFits(row: VideoRow, input: RowInput): boolean {
-  return row.url.trim() === input.url && row.targetName === input.targetName;
+  return sourceOf(row) === input.url && row.targetName === input.targetName;
 }
 
 export type StatusKind =
@@ -89,6 +98,8 @@ function checkProblem(check: RowCheck): string | null {
       return s.urlCredentials;
     case 'tooLong':
       return s.urlTooLong;
+    case 'fileMissing':
+      return s.fileMissing;
     default:
       return s.urlInvalid;
   }

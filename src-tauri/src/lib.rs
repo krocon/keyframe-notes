@@ -6,6 +6,7 @@ pub mod ai;
 pub mod commands;
 pub mod error;
 pub mod ffmpeg;
+pub mod ffprobe;
 pub mod fs_atomic;
 pub mod jobs;
 pub mod manifest;
@@ -17,6 +18,7 @@ pub mod result;
 pub mod secrets;
 pub mod settings;
 pub mod slides;
+pub mod sources;
 pub mod target;
 pub mod text;
 pub mod time;
@@ -57,6 +59,7 @@ pub fn run() {
             commands::save_production_rules,
             commands::pick_target_dir,
             commands::pick_whisper_model,
+            commands::pick_video_files,
             commands::clear_whisper_model,
             commands::check_rows,
             commands::parse_url_lines,

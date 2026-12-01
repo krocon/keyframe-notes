@@ -326,7 +326,7 @@ pub fn is_slide(name: &str) -> bool {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::pipeline::tests::{ANALYSIS, Fixture, SUMMARY, URL, fixed};
+    use crate::pipeline::tests::{ANALYSIS, Fixture, SUMMARY, URL, fixed, url_source};
     use crate::pipeline::{Progress, Reporter, run_video};
     use crate::proc::Cancel;
 
@@ -340,7 +340,15 @@ mod tests {
         let f = Fixture::new();
         let env = f.env(Some(fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())])));
         assert_eq!(
-            run_video(&env, &f.target, "v ü", URL, &Cancel::new(), &Quiet).unwrap(),
+            run_video(
+                &env,
+                &f.target,
+                "v ü",
+                &url_source(),
+                &Cancel::new(),
+                &Quiet
+            )
+            .unwrap(),
             None
         );
         f
