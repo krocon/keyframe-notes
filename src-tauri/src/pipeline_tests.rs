@@ -71,6 +71,7 @@ if [ $analysis = yes ]; then
   cat "$here/frames.raw"
 else
   if [ -f "$here/frame-fail" ]; then exit 1; fi
+  case "$last" in *thumbs/0002_*|*/0002_00-00-03.jpg) if [ -f "$here/thumb-fail-0002" ]; then echo "cannot scale" >&2; exit 1; fi ;; esac
   case "$last" in *audio.wav)
     if [ -f "$here/audio-fail" ]; then echo "Stream map '0:a:0' matches no streams." >&2; exit 1; fi
     if [ -f "$here/audio-broken" ]; then echo "Invalid data found when processing input" >&2; exit 1; fi ;;
@@ -1436,6 +1437,71 @@ fn a_folder_without_previews_gets_them_and_links_are_not_written_through() {
         f.manifest("v").stage(StageId::Slides).state,
         StageState::Done
     );
+}
+
+#[test]
+fn notes_edited_by_hand_survive_a_run_in_which_the_slides_fail() {
+    let f = Fixture::new();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let t = f.target.to_string_lossy().into_owned();
+    crate::edit::save_artefact(&t, "v", crate::result::ArtefactKind::Notes, "# Meine\n").unwrap();
+    // other parameters: the slides are detected again – and that fails
+    let mut env = f.env(None);
+    env.slides.max = 7;
+    f.flag("analysis-fail", true);
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap().unwrap().code, AppErrorCode::SlidesFailed);
+    let m = f.manifest("v");
+    assert_eq!(m.stage(StageId::Slides).state, StageState::Failed);
+    assert!(
+        crate::edit::is_edited(&m, StageId::Notes),
+        "the mark of the edited notes is still there"
+    );
+    assert_eq!(m.stage(StageId::Notes).state, StageState::Done);
+    // the next run works: the notes are still the ones written by hand
+    f.flag("analysis-fail", false);
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(
+        std::fs::read_to_string(f.dir("v").join("notes.md")).unwrap(),
+        "# Meine\n"
+    );
+}
+
+#[test]
+fn one_preview_that_cannot_be_made_does_not_keep_the_others_away() {
+    let f = Fixture::new();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let thumbs = f.dir("v").join("slides/thumbs");
+    std::fs::remove_dir_all(&thumbs).unwrap();
+    f.flag("thumb-fail-0002", true);
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(
+        files(&thumbs),
+        ["0001_00-00-00.jpg", "0003_00-00-06.jpg"],
+        "the two that could be made are there"
+    );
+    f.flag("thumb-fail-0002", false);
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(files(&thumbs).len(), 3);
+}
+
+#[test]
+fn a_slides_file_that_names_a_slide_twice_counts_it_once() {
+    let f = Fixture::new();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let file = f.dir("v").join("slides/slides.json");
+    let mut all: Vec<Value> = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    all.push(all[0].clone());
+    all.push(all[1].clone());
+    std::fs::write(&file, serde_json::to_vec(&all).unwrap()).unwrap();
+    let slides = read_slides(&f.dir("v")).unwrap();
+    assert_eq!(slides.iter().map(|s| s.n).collect::<Vec<_>>(), [1, 2, 3]);
 }
 
 #[test]

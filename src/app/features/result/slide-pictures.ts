@@ -59,6 +59,9 @@ export class SlidePictures {
       if (retries < MAX_RETRIES) {
         retries++;
         setTimeout(() => (img.src = url), RETRY_MS * retries);
+      } else if (this.byUrl.get(url) === img) {
+        // it will not come: the next draw starts with a fresh element
+        this.byUrl.delete(url);
       }
     });
     img.src = url;

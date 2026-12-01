@@ -38,6 +38,7 @@ keyframe-notes.json         stages.slides.excluded: <Zahl>, stages.slides.thumbs
 |---|---|
 | `set_slides_excluded` | `targetDir, targetName, numbers: number[], excluded: boolean` → `VideoResult` (neu gelesen). Unbekannte Nummern: `not_found`. Schreibt `slides.json`, die Zahl im Manifest und – wenn nicht bearbeitet – `notes.md` |
 | `rewrite_notes` | `targetDir, targetName` → `VideoResult`. Schreibt `notes.md` aus Slides und Sprechtext, löscht `edited` |
+| `release_artefact` | `targetDir, targetName, kind` → `VideoResult`. Nimmt einem Text die Marke `edited` (Review #3): Die Datei bleibt, der nächste Lauf darf sie wieder schreiben |
 | `save_artefact` | `targetDir, targetName, kind, text` → `VideoResult`. `kind` ∈ `notes` · `summary` · `remakePrompt`; Text höchstens 4 MiB, bereinigt (`clean_block`), nicht leer |
 
 `VideoResult.slides[]` bekommt `excluded: boolean` und `thumbUrl: string`; `VideoResult.edited: ArtefactKind[]`.
@@ -105,4 +106,21 @@ die es weitergibt; das Zeichnen im Browser mit nachgestelltem Backend.
       Anfrage mit „Kopieren“ und „Antwort einfügen“ → Editor schreibbar → „Speichern“ ruft `save_artefact` mit Art
       und Text → „von Hand bearbeitet“, Knopf „Bearbeiten“. Keine Fehler in der Konsole.
       **Nicht gesehen:** das echte Fenster (WKWebView), der helle Modus.
-- [ ] Phasen 5–6
+- [x] Phasen 5–6: Doku, unabhängiges Review (unten) eingearbeitet, `pnpm check` grün (186 Rust-, 87 Frontend-Tests).
+
+## Externes Review (01.12.2026) – Befunde und was daraus wurde
+
+Ein Agent, der den Code nicht geschrieben hat, las die Änderung in einer eigenen Arbeitskopie gegen `CLAUDE.md` §4.
+Kein kritischer Befund: kein Schreiben außerhalb eines eigenen Ordners, keine verlorene Änderung zwischen Job und
+Bearbeitung; `when_idle` schließt einen Job-Start wirklich aus. Jeder behobene Punkt bekam zuerst einen roten Test.
+
+| # | Befund | Entscheidung | Test |
+|---|---|---|---|
+| 1 | Eine bearbeitete Mitschrift verliert ihre Marke, wenn in einem Lauf die Slides scheitern – der nächste Lauf überschreibt sie | **behoben:** `edited` wird vor allem anderen geprüft | `pipeline::notes_edited_by_hand_survive_a_run_in_which_the_slides_fail` |
+| 2 | Aussortieren erreicht fertige KI-Artefakte nicht: Nachbau-Prompt, Anfrage und `ai/slide-NN.jpg` zeigen weiter den aussortierten Slide | **in Prompt 005** – dort ändert sich die Bildauswahl ohnehin; die KI-Stufe merkt sich dann, aus welchen Slides sie entstand | (005) |
+| 3 | Kein Weg zurück von `edited`: „Mitschrift neu schreiben“ nur mit aussortierten Slides, für KI-Texte gar nicht | **behoben:** „Mitschrift neu schreiben“ auch im Reiter Mitschrift; „Wieder den Läufen überlassen“ für Zusammenfassung und Nachbau-Prompt (`release_artefact`) | `edit::an_edited_text_can_be_handed_back_to_the_runs`, `result-view.spec` |
+| 4 | Entwurf im falschen Ordner gespeichert (gleicher Name, anderer Zielordner); ein zweiter Editor verwirft still den ersten Entwurf | **behoben:** Entwürfe je Text; ein anderer Zielordner ist ein anderer Ordner | `result.store.spec` „keeps a draft per text …“ |
+| 5 | Die Videoliste sagt nach dem Einfügen der Antworten weiter „KI-Anfragen liegen bereit“ (Kriterium 4) | **behoben:** Die Zeile übernimmt die Stufen aus der Antwort von Rust | `result.store.spec` „tells the list how far …“ |
+| 6 | Kleineres: Bildadressen tauschten bei Ordnern ohne Vorschau zwischen Bild und Vorschau; `slides.json` vor der Mitschrift geschrieben (bei kaputtem Sprechtext uneins); `slides/` und `thumbs/` als Link beim Lesen nicht abgelehnt; eine Vorschau, die scheitert, hielt alle anderen auf; doppelte Nummern in `slides.json`; gehaltene `Rücktaste` schaltete hin und her; Umschalter ohne Pfeiltasten; „Speichern“ während eines Jobs aktiv; eine ältere Antwort konnte eine neuere überschreiben; ein Bild, das nie kam, blieb im Cache | **behoben** | `result::slides_that_are_sorted_out…`, `edit::what_cannot_be_finished_is_not_started`, `pipeline::one_preview_that_cannot_be_made…`, `pipeline::a_slides_file_that_names_a_slide_twice…`, `slide-pictures.spec`, `result-view.spec` |
+| – | Ein leerer Text endet mit dem Code `invalid_settings` | **bleibt:** Das Fenster schickt keinen leeren Text (Knopf aus); ein eigener Code lohnt nicht | – |
+| – | Die Cover-Grid-API konnte der Reviewer nicht prüfen (Bibliothek nicht in seiner Arbeitskopie) | im Browser durchgespielt (Phase 4) | – |

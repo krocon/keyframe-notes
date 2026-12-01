@@ -463,6 +463,20 @@ pub async fn rewrite_notes(
     edit_then_load(state, target_dir, target_name, crate::edit::rewrite_notes).await
 }
 
+/// Hands a text the user edited back to the runs: the next one may write it again.
+#[tauri::command]
+pub async fn release_artefact(
+    state: State<'_, AppState>,
+    target_dir: String,
+    target_name: String,
+    kind: ArtefactKind,
+) -> Result<Option<VideoResult>, AppError> {
+    edit_then_load(state, target_dir, target_name, move |dir, name| {
+        crate::edit::release_artefact(dir, name, kind)
+    })
+    .await
+}
+
 /// Saves a text the user edited: the notes, the summary or the remake prompt – named by kind.
 #[tauri::command]
 pub async fn save_artefact(

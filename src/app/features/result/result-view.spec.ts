@@ -159,7 +159,9 @@ describe('ResultView', () => {
     await settle();
     button('Save').click();
     await settle();
-    expect(api.saved).toEqual([{ targetName: 'name', kind: 'summary', text: '## Neu' }]);
+    expect(api.saved).toEqual([
+      { targetDir: '/target', targetName: 'name', kind: 'summary', text: '## Neu' },
+    ]);
     api.reads[api.reads.length - 1].resolve('## Neu');
     await settle();
     expect(area().readOnly).toBe(true);
@@ -203,5 +205,40 @@ describe('ResultView', () => {
     await settle();
     expect(button('Edit')).toBeUndefined();
     expect(button('Paste an answer')).toBeUndefined();
+  });
+  it('offers to hand an edited text back, and to write edited notes again in their own tab', async () => {
+    await setup({ edited: ['summary', 'notes'] });
+    store.selectTab('summary');
+    await settle();
+    api.reads[api.reads.length - 1].resolve('## Meins');
+    await settle();
+    button('Let the runs write this again').click();
+    await settle();
+    expect(api.released).toEqual(['summary']);
+    expect(button('Let the runs write this again')).toBeUndefined();
+    // the notes: no slide is sorted out, and still they can be written again
+    store.selectTab('notes');
+    await settle();
+    api.reads[api.reads.length - 1].resolve('# Meine');
+    await settle();
+    expect(el.textContent).toContain('no longer follow the slides');
+    button('Write the notes again').click();
+    await settle();
+    button('Yes, write them again').click();
+    await settle();
+    expect(api.rewrites).toBe(1);
+  });
+
+  it('chooses the view of the slides with the arrow keys', async () => {
+    await setup();
+    const radios = () => [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')];
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1]);
+    radios()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await settle();
+    expect(store.slidesView()).toBe('grid');
+    expect(radios().map((r) => r.tabIndex)).toEqual([-1, 0]);
+    radios()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await settle();
+    expect(store.slidesView()).toBe('table');
   });
 });

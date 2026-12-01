@@ -63,6 +63,8 @@ export class ResultStore {
   private readonly api = inject(ResultsApi);
   private readonly videos = inject(VideosStore);
   private sequence = 0;
+  /** The target folder of what is on screen. */
+  private loadedDir: string | null = null;
   private textSequence = 0;
 
   private readonly _tab = signal<ResultTab>('slides');
@@ -72,7 +74,8 @@ export class ResultStore {
   private readonly _panel = signal<TextPanel>({ kind: 'loading' });
   private readonly _slidesView = signal<SlidesView>('table');
   private readonly _currentSlide = signal<SlideView | null>(null);
-  private readonly _draft = signal<Draft | null>(null);
+  /** One draft per text: opening a second editor never throws the first one away. */
+  private readonly _drafts = signal<Readonly<Partial<Record<EditableKind, Draft>>>>({});
   private readonly _saving = signal(false);
   private readonly _actionError = signal<string | null>(null);
 
@@ -105,8 +108,8 @@ export class ResultStore {
   });
   /** The draft of the tab in use, when it is being edited. */
   readonly draft = computed(() => {
-    const d = this._draft();
-    return d && d.tab === this._tab() ? d : null;
+    const tab = this._tab();
+    return editable(tab) ? (this._drafts()[tab] ?? null) : null;
   });
   /**
    * What "Edit" would do in the tab in use: `edit` an existing text, `paste` the answer of
@@ -187,11 +190,17 @@ export class ResultStore {
       const result = await run(source.dir, source.name);
       // the answer belongs to the folder it was asked for
       if (this.source()?.name === source.name && this.source()?.dir === source.dir) {
+        // a read of the folder that is still on its way is older than this answer
+        this.sequence++;
         this._result.set(result);
         this._state.set(result ? 'ready' : 'missing');
         const current = this._currentSlide();
         if (current) {
           this._currentSlide.set(result?.slides.find((s) => s.n === current.n) ?? null);
+        }
+        if (result) {
+          // the list says how far the video is – also after a change made by hand
+          this.videos.applyResult(source.name, result.stages);
         }
       }
       this._saving.set(false);
@@ -224,17 +233,35 @@ export class ResultStore {
     }
     const panel = this._panel();
     const start = mode === 'edit' && panel.kind === 'text' ? panel.text : '';
-    this._draft.set({ tab, start, text: start });
+    this._drafts.update((d) => ({ ...d, [tab]: { tab, start, text: start } }));
     this._actionError.set(null);
   }
 
   setDraft(text: string): void {
-    this._draft.update((d) => (d ? { ...d, text } : d));
+    const tab = this._tab();
+    if (editable(tab)) {
+      this._drafts.update((d) => (d[tab] ? { ...d, [tab]: { ...d[tab], text } } : d));
+    }
+  }
+
+  private dropDraft(tab: EditableKind): void {
+    this._drafts.update((d) => ({ ...d, [tab]: undefined }));
   }
 
   discardDraft(): void {
-    this._draft.set(null);
+    const tab = this._tab();
+    if (editable(tab)) {
+      this.dropDraft(tab);
+    }
     this._actionError.set(null);
+  }
+
+  /** "Let the runs write this again": the text of the tab in use loses its mark. */
+  async release(): Promise<void> {
+    const tab = this._tab();
+    if (editable(tab) && this.edited()) {
+      await this.change((dir, name) => this.api.release(dir, name, tab));
+    }
   }
 
   /** "Save": the draft goes to Rust; from then on no run writes over this text. */
@@ -243,24 +270,30 @@ export class ResultStore {
     if (!draft || draft.text.trim() === '') {
       return;
     }
+    const source = this.source();
     const saved = await this.change((dir, name) => this.api.save(dir, name, draft.tab, draft.text));
-    if (saved) {
-      this._draft.set(null);
+    // the draft of another folder (the row changed meanwhile) is none of this save's business
+    if (saved && this.source()?.name === source?.name && this.source()?.dir === source?.dir) {
+      this.dropDraft(draft.tab);
     }
   }
 
   private async load(source: { dir: string; name: string } | null): Promise<void> {
     const mine = ++this.sequence;
     if (!source) {
+      this.loadedDir = null;
       this._result.set(null);
       this._state.set('none');
+      this._drafts.set({});
       return;
     }
-    // another folder: what is on screen belongs to the old one
-    if (this._result()?.targetName !== source.name) {
+    // another folder (another name, or the same name in another target folder): what is on
+    // screen – and every draft – belongs to the old one
+    if (this._result()?.targetName !== source.name || this.loadedDir !== source.dir) {
+      this.loadedDir = source.dir;
       this._result.set(null);
       this._state.set('loading');
-      this._draft.set(null);
+      this._drafts.set({});
       this._currentSlide.set(null);
       this._actionError.set(null);
     }

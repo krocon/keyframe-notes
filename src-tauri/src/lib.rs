@@ -72,6 +72,7 @@ pub fn run() {
             commands::set_slides_excluded,
             commands::rewrite_notes,
             commands::save_artefact,
+            commands::release_artefact,
             commands::ai_key_status,
             commands::set_ai_key,
             commands::delete_ai_key,

@@ -191,7 +191,14 @@ export class SlideGrid {
 
   /** `Delete` and `Backspace` on the tile with the focus. */
   protected onKey(evt: KeyboardEvent): void {
-    if (evt.key !== 'Delete' && evt.key !== 'Backspace') {
+    // one press, one change: a key that is held down (or part of a shortcut) does nothing
+    if (
+      (evt.key !== 'Delete' && evt.key !== 'Backspace') ||
+      evt.repeat ||
+      evt.metaKey ||
+      evt.ctrlKey ||
+      evt.altKey
+    ) {
       return;
     }
     const slide = this.slideAt(this.api()?.getActiveCell());

@@ -247,7 +247,9 @@ describe('ResultStore', () => {
     await settle();
     expect(store.draft()?.text).toBe('## Neu');
     await store.saveDraft();
-    expect(api.saved).toEqual([{ targetName: 'name', kind: 'summary', text: '## Neu' }]);
+    expect(api.saved).toEqual([
+      { targetDir: '/target', targetName: 'name', kind: 'summary', text: '## Neu' },
+    ]);
     expect(store.draft()).toBeNull();
     expect(store.edited()).toBe(true);
     // the tab reads the text again – from the file Rust wrote
@@ -287,7 +289,12 @@ describe('ResultStore', () => {
     store.setDraft('## Kernaussage\n\nVon woanders.');
     await store.saveDraft();
     expect(api.saved).toEqual([
-      { targetName: 'name', kind: 'summary', text: '## Kernaussage\n\nVon woanders.' },
+      {
+        targetDir: '/target',
+        targetName: 'name',
+        kind: 'summary',
+        text: '## Kernaussage\n\nVon woanders.',
+      },
     ]);
     expect(store.result()?.stages.summary.state).toBe('done');
     // the transcript is derived from the segments: it is only read
@@ -336,5 +343,84 @@ describe('ResultStore', () => {
     await store.rewriteNotes();
     expect(api.rewrites).toBe(1);
     expect(store.notesEdited()).toBe(false);
+  });
+  it('keeps a draft per text and never saves it into another folder', async () => {
+    await ready();
+    await open('summary', '## Alt');
+    store.startEdit();
+    store.setDraft('## Entwurf der Zusammenfassung');
+    // a second editor in another tab does not throw the first draft away
+    await open('notes', '# Mitschrift');
+    store.startEdit();
+    store.setDraft('# Entwurf der Mitschrift');
+    store.selectTab('summary');
+    await settle();
+    expect(store.draft()?.text).toBe('## Entwurf der Zusammenfassung');
+    store.selectTab('notes');
+    await settle();
+    expect(store.draft()?.text).toBe('# Entwurf der Mitschrift');
+    // the same name in another target folder is another folder: its drafts are gone
+    TestBed.inject(SettingsStore).setTargetDir('/anderes ziel');
+    await settle();
+    expect(api.loads[api.loads.length - 1]).toMatchObject({
+      targetDir: '/anderes ziel',
+      targetName: 'name',
+    });
+    api.loads[api.loads.length - 1].resolve(result());
+    await settle();
+    expect(store.draft()).toBeNull();
+    store.selectTab('summary');
+    await settle();
+    expect(store.draft()).toBeNull();
+    await store.saveDraft();
+    expect(api.saved).toHaveLength(0);
+  });
+
+  it('tells the list how far the video is after a change made by hand', async () => {
+    const needsAi = { state: 'needsAi' as const };
+    const id = await ready({
+      stages: { ...result().stages, summary: needsAi, remakePrompt: needsAi },
+      artefacts: ['notes', 'transcript', 'summaryRequest', 'remakeRequest'],
+    });
+    // the row as a job left it: done, but the AI requests wait
+    videos.setUrl(id, 'https://a.example');
+    jobs.answer();
+    await settle();
+    await videos.start();
+    for (const stage of ['probe', 'download', 'transcript', 'slides', 'notes'] as const) {
+      jobs.emit({ type: 'row', rowId: id, stage, state: 'done' });
+    }
+    jobs.emit({ type: 'row', rowId: id, stage: 'summary', state: 'needsAi' });
+    jobs.emit({ type: 'row', rowId: id, stage: 'remakePrompt', state: 'needsAi' });
+    jobs.emit({ type: 'done', state: 'done' });
+    await settle();
+    api.loads[api.loads.length - 1].resolve(api.folder);
+    await settle();
+    const row = () => videos.rows().find((r) => r.id === id)!;
+    expect(row().stages.summary).toBe('needsAi');
+    // both answers are pasted by hand
+    for (const tab of ['summary', 'remakePrompt'] as const) {
+      await open(tab, '# Anfrage');
+      store.startEdit();
+      store.setDraft('von Hand');
+      await store.saveDraft();
+      await settle();
+      api.reads[api.reads.length - 1].resolve('von Hand');
+      await settle();
+    }
+    expect(row().stages.summary).toBe('done');
+    expect(row().stages.remakePrompt).toBe('done');
+  });
+
+  it('hands an edited text back to the runs', async () => {
+    await ready({ edited: ['summary'] });
+    await open('summary', '## Meins');
+    expect(store.edited()).toBe(true);
+    await store.release();
+    expect(api.released).toEqual(['summary']);
+    expect(store.edited()).toBe(false);
+    // nothing to release: nothing is asked
+    await store.release();
+    expect(api.released).toHaveLength(1);
   });
 });

@@ -62,6 +62,8 @@ describe('SlidePictures', () => {
 
     expect(set).toHaveBeenCalledTimes(3);
     expect(set).toHaveBeenLastCalledWith('a');
+    // it never came: the element is not kept – the next draw tries with a new one
+    expect(pictures.get('a', img)).not.toBe(el);
     el.remove();
   });
 

@@ -158,7 +158,9 @@ impl SlideTokens {
             let kept = old
                 .iter()
                 .position(|i| &i.file == file && now.is_some() && i.stamp == now)
-                .map(|i| old.swap_remove(i));
+                // in order: the same file twice (picture and preview of a folder without
+                // previews) keeps its two addresses the same way round
+                .map(|i| old.remove(i));
             issued.push(kept.unwrap_or_else(|| Issued {
                 file: file.clone(),
                 stamp: now,
@@ -245,22 +247,25 @@ pub fn load_result(
     } else {
         None
     };
-    let infos = if m.is_done(StageId::Slides) {
+    // `slides/` and `slides/thumbs/` are folders of ours – a link with such a name leads out
+    // of the folder, and what lies there is never shown
+    let real_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    let folder = dir.join("slides");
+    let infos = if m.is_done(StageId::Slides) && real_dir(&folder) {
         pipeline::read_slides(&dir).unwrap_or_default()
     } else {
         Vec::new()
     };
+    let previews_dir = Some(folder.join("thumbs")).filter(|p| real_dir(p));
     // every slide has two addresses: the picture and its preview (the picture itself when
     // there is none – a folder written before previews existed)
-    let folder = dir.join("slides");
     let mut files: Vec<PathBuf> = infos.iter().map(|s| folder.join(&s.file)).collect();
     files.extend(infos.iter().map(|s| {
-        let thumb = folder.join("thumbs").join(&s.file);
-        if is_plain_file(&thumb) {
-            thumb
-        } else {
-            folder.join(&s.file)
-        }
+        previews_dir
+            .as_ref()
+            .map(|t| t.join(&s.file))
+            .filter(|thumb| is_plain_file(thumb))
+            .unwrap_or_else(|| folder.join(&s.file))
     }));
     let issued = tokens.issue(&dir, &files);
     let (pictures, previews) = issued.split_at(infos.len());
@@ -528,11 +533,41 @@ mod tests {
         );
         assert_eq!(json["edited"], serde_json::json!(["summary"]));
         // a folder without previews: the address of the preview leads to the picture
-        std::fs::remove_dir_all(f.dir("v ü").join("slides/thumbs")).unwrap();
+        let thumbs = f.dir("v ü").join("slides/thumbs");
+        std::fs::remove_dir_all(&thumbs).unwrap();
         let r = load_result(&t, "v ü", &tokens).unwrap().unwrap();
         let thumb = r.slides[0].thumb_url.rsplit('/').next().unwrap();
         let served = String::from_utf8(tokens.serve(&format!("/{thumb}")).unwrap()).unwrap();
         assert!(served.ends_with("/slides/0001_00-00-00.jpg"), "{served}");
+        // … and both addresses of a slide stay what they are, load after load
+        let urls = |r: &VideoResult| -> Vec<(String, String)> {
+            r.slides
+                .iter()
+                .map(|s| (s.image_url.clone(), s.thumb_url.clone()))
+                .collect()
+        };
+        let first = urls(&r);
+        for _ in 0..3 {
+            let again = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+            assert_eq!(urls(&again), first);
+        }
+        // `thumbs` as a link out of the folder: what lies there is never shown
+        let outside = f.bin.join("draussen");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("0001_00-00-00.jpg"), "not ours").unwrap();
+        std::os::unix::fs::symlink(&outside, &thumbs).unwrap();
+        let r = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+        let thumb = r.slides[0].thumb_url.rsplit('/').next().unwrap();
+        let served = String::from_utf8(tokens.serve(&format!("/{thumb}")).unwrap()).unwrap();
+        assert!(served.ends_with("/slides/0001_00-00-00.jpg"), "{served}");
+        // `slides` itself as a link: there are no slides of ours
+        std::fs::remove_file(&thumbs).unwrap();
+        let slides = f.dir("v ü").join("slides");
+        let moved = f.bin.join("slides anderswo");
+        std::fs::rename(&slides, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &slides).unwrap();
+        let r = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+        assert!(r.slides.is_empty());
     }
 
     #[test]

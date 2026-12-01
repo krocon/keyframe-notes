@@ -119,6 +119,14 @@ pub fn set_slides_excluded(
     for s in slides.iter_mut().filter(|s| numbers.contains(&s.n)) {
         s.excluded = excluded;
     }
+    // everything that can fail by what is in the folder comes first: nothing is marked when
+    // the notes that follow cannot be made
+    let rewrite = manifest.is_done(StageId::Notes) && !is_edited(&manifest, StageId::Notes);
+    let notes = if rewrite {
+        Some(pipeline::notes_from(&dir, &manifest, slides.clone())?)
+    } else {
+        None
+    };
     // `slides/` is a folder of ours inside a folder of ours – never a link out of it
     let folder = dir.join("slides");
     real_dir_or_absent(&folder).map_err(|e| AppError::from_io(&e, &folder))?;
@@ -132,8 +140,9 @@ pub fn set_slides_excluded(
         .clone()
         .set("excluded", count);
     manifest.set_stage(StageId::Slides, record);
-    if manifest.is_done(StageId::Notes) && !is_edited(&manifest, StageId::Notes) {
-        write_notes(&dir, &manifest)?;
+    if let Some(md) = notes {
+        let file = dir.join("notes.md");
+        write_atomic(&file, md.as_bytes()).map_err(|e| AppError::from_io(&e, &file))?;
     }
     save(&dir, &mut manifest)
 }
@@ -183,7 +192,6 @@ pub fn save_artefact(
     }
     let (dir, mut manifest) = ours(target_dir, name)?;
     let file = kind.file(&dir);
-    write_atomic(&file, clean.as_bytes()).map_err(|e| AppError::from_io(&e, &file))?;
     let mut record = manifest.stage(stage).clone();
     record.state = StageState::Done;
     record.at = Some(now_iso());
@@ -193,6 +201,29 @@ pub fn save_artefact(
     if stage != StageId::Notes {
         record = record.set("provider", MANUAL);
     }
+    manifest.set_stage(stage, record);
+    // the mark first: a text that is written but not marked would be lost to the next run
+    save(&dir, &mut manifest)?;
+    write_atomic(&file, clean.as_bytes()).map_err(|e| AppError::from_io(&e, &file))
+}
+
+/// Hands a text the user edited back to the runs: the file stays as it is, the mark goes. The
+/// next run decides as for any text (another provider or model writes it again; the notes
+/// are written again from the slides).
+pub fn release_artefact(target_dir: &str, name: &str, kind: ArtefactKind) -> Result<(), AppError> {
+    let stage = stage_of(kind).ok_or_else(|| {
+        err(
+            AppErrorCode::PermissionDenied,
+            "This text cannot be edited",
+            None,
+        )
+    })?;
+    let (dir, mut manifest) = ours(target_dir, name)?;
+    if !is_edited(&manifest, stage) {
+        return Ok(());
+    }
+    let mut record = manifest.stage(stage).clone();
+    record.extra.remove("edited");
     manifest.set_stage(stage, record);
     save(&dir, &mut manifest)
 }
@@ -343,6 +374,47 @@ mod tests {
         let notes = read(&f, "notes.md");
         assert!(notes.starts_with("# Ein Probe-Video | mit Strich\n") && !notes.contains("0002_"));
         assert!(!is_edited(&f.manifest("v"), StageId::Notes));
+    }
+
+    #[test]
+    fn an_edited_text_can_be_handed_back_to_the_runs() {
+        let (f, t) = finished(false);
+        save_artefact(&t, "v", ArtefactKind::Summary, "meins\n").unwrap();
+        // released: the file stays, the mark goes – and the next run with a provider writes it
+        release_artefact(&t, "v", ArtefactKind::Summary).unwrap();
+        let m = f.manifest("v");
+        assert!(!is_edited(&m, StageId::Summary));
+        assert_eq!(read(&f, "summary.md"), "meins\n");
+        run(
+            &f,
+            Some(fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())])),
+        );
+        assert_eq!(read(&f, "summary.md"), SUMMARY);
+        // only texts that can be edited can be released; a text that is not edited: nothing
+        release_artefact(&t, "v", ArtefactKind::Summary).unwrap();
+        assert_eq!(
+            release_artefact(&t, "v", ArtefactKind::Transcript)
+                .unwrap_err()
+                .code,
+            AppErrorCode::PermissionDenied
+        );
+    }
+
+    #[test]
+    fn what_cannot_be_finished_is_not_started() {
+        let (f, t) = finished(false);
+        let before = read(&f, "slides/slides.json");
+        // the transcript the notes are made from is broken: nothing is marked
+        std::fs::write(f.dir("v").join("transcript.json"), "{").unwrap();
+        assert!(set_slides_excluded(&t, "v", &[2], true).is_err());
+        assert_eq!(read(&f, "slides/slides.json"), before);
+        assert!(
+            f.manifest("v")
+                .stage(StageId::Slides)
+                .extra
+                .get("excluded")
+                .is_none()
+        );
     }
 
     #[test]

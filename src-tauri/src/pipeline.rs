@@ -329,9 +329,12 @@ pub fn read_slides(dir: &Path) -> Result<Vec<SlideInfo>, AppError> {
             Some(&file),
         )
     })?;
+    // a number names one slide: a second entry with it is dropped
+    let mut numbers = std::collections::HashSet::new();
     Ok(all
         .into_iter()
         .filter(|s| valid_slide_file(&s.file) && s.time.is_finite() && s.stand_seconds.is_finite())
+        .filter(|s| numbers.insert(s.n))
         .take(1000)
         .collect())
 }
@@ -344,7 +347,16 @@ pub fn included(slides: Vec<SlideInfo>) -> Vec<SlideInfo> {
 /// `notes.md` of a folder as it would be written now: the slides that are not sorted out and
 /// the transcript, when there is one.
 pub fn notes_of(dir: &Path, manifest: &Manifest) -> Result<String, AppError> {
-    let slides = included(read_slides(dir)?);
+    notes_from(dir, manifest, read_slides(dir)?)
+}
+
+/// `notes.md` for `slides` (all of them – the ones that are sorted out are left out here).
+pub fn notes_from(
+    dir: &Path,
+    manifest: &Manifest,
+    slides: Vec<SlideInfo>,
+) -> Result<String, AppError> {
+    let slides = included(slides);
     let transcript = if manifest.is_done(StageId::Transcript) {
         read_transcript(dir)?
     } else {
@@ -1237,7 +1249,11 @@ impl Work<'_> {
                 if !is_plain_file(&folder.join(&s.file)) {
                     continue;
                 }
-                self.thumb(&format!("slides/{}", s.file), &format!("{work}/{}", s.file))?;
+                // one picture that cannot be scaled does not keep the others away
+                match self.thumb(&format!("slides/{}", s.file), &format!("{work}/{}", s.file)) {
+                    Err(e) if e.code == AppErrorCode::Cancelled => return Err(e),
+                    _ => {}
+                }
             }
             std::fs::create_dir_all(&thumbs).map_err(|e| io(&e, &thumbs))?;
             for s in &missing {
@@ -1261,14 +1277,15 @@ impl Work<'_> {
     // ---- notes ----
 
     fn notes(&mut self) -> Result<StageResult, AppError> {
-        if !self.manifest.is_done(StageId::Slides) {
-            return Self::skipped("no_slides");
-        }
-        // notes the user edited by hand are theirs: no run writes over them
+        // notes the user edited by hand are theirs: no run writes over them – and a run in
+        // which the slides fail does not take their mark away
         if crate::edit::is_edited(&self.manifest, StageId::Notes)
             && is_plain_file(&self.dir.join("notes.md"))
         {
             return Ok(StageResult::Kept);
+        }
+        if !self.manifest.is_done(StageId::Slides) {
+            return Self::skipped("no_slides");
         }
         let md = notes_of(&self.dir, &self.manifest)?;
         write(&self.dir.join("notes.md"), md.as_bytes())?;

@@ -40,6 +40,7 @@ export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
   save: 'Speichern',
   discard: 'Verwerfen',
   editedByHand: 'von Hand bearbeitet – kein Lauf überschreibt das',
+  release: 'Wieder den Läufen überlassen',
   lockedByJob: 'Ein Job läuft – bis er endet, lässt sich nichts ändern.',
   noSlides: 'Keine Slides.',
   numbers: (slides: number, words: number, wpm: string) =>

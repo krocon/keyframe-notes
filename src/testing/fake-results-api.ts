@@ -79,7 +79,9 @@ export class FakeResultsApi extends ResultsApi {
   /** What the folder holds for the calls that change it – they answer with it. */
   folder: VideoResult = result();
   readonly excludedCalls: { numbers: readonly number[]; excluded: boolean }[] = [];
-  readonly saved: { targetName: string; kind: EditableKind; text: string }[] = [];
+  readonly saved: { targetDir: string; targetName: string; kind: EditableKind; text: string }[] =
+    [];
+  readonly released: EditableKind[] = [];
   rewrites = 0;
   /** Thrown by the calls that change the folder. */
   error: unknown = null;
@@ -124,8 +126,21 @@ export class FakeResultsApi extends ResultsApi {
     return this.folder;
   }
 
-  async save(
+  async release(
     _targetDir: string,
+    _targetName: string,
+    kind: EditableKind,
+  ): Promise<VideoResult | null> {
+    if (this.error) {
+      throw this.error;
+    }
+    this.released.push(kind);
+    this.folder = { ...this.folder, edited: this.folder.edited.filter((k) => k !== kind) };
+    return this.folder;
+  }
+
+  async save(
+    targetDir: string,
     targetName: string,
     kind: EditableKind,
     text: string,
@@ -133,7 +148,7 @@ export class FakeResultsApi extends ResultsApi {
     if (this.error) {
       throw this.error;
     }
-    this.saved.push({ targetName, kind, text });
+    this.saved.push({ targetDir, targetName, kind, text });
     const stages = { ...this.folder.stages, [kind]: { state: 'done' as const } };
     this.folder = {
       ...this.folder,

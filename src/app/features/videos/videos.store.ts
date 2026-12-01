@@ -1,7 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { AppError, errorText, toAppError } from '../../core/error/app-error';
 import { JobsApi } from '../../core/jobs/jobs-api';
-import { JobEvent } from '../../core/jobs/jobs.models';
+import { JobEvent, StageId, StageState } from '../../core/jobs/jobs.models';
 import { ClipboardApi } from '../../core/os/clipboard';
 import { ResultsApi } from '../../core/results/results-api';
 import { SettingsApi } from '../../core/settings/settings-api';
@@ -123,6 +123,34 @@ export class VideosStore {
       this._selectedId.set(null);
     }
     void this.check();
+  }
+
+  /**
+   * The stages of a folder as Rust read them – after a change made by hand (a summary pasted
+   * where only the request was), the row of that folder says how far the video is now.
+   */
+  applyResult(
+    targetName: string,
+    stages: Readonly<Partial<Record<StageId, { readonly state: StageState }>>>,
+  ): void {
+    if (this.processing()) {
+      return;
+    }
+    this._rows.update((rows) =>
+      rows.map((r) => {
+        if (r.targetName.trim() !== targetName || Object.keys(r.stages).length === 0) {
+          return r;
+        }
+        const next: Partial<Record<StageId, StageState>> = { ...r.stages };
+        for (const id of Object.keys(r.stages) as StageId[]) {
+          const state = stages[id]?.state;
+          if (state && state !== 'running') {
+            next[id] = state;
+          }
+        }
+        return { ...r, stages: next };
+      }),
+    );
   }
 
   select(id: string | null): void {

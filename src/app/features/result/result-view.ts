@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { describeAppError } from '../../core/error/app-error';
 import { locale } from '../../core/i18n/i18n';
 import { ClipboardApi } from '../../core/os/clipboard';
@@ -15,7 +23,7 @@ import { SlideTable } from './slide-table';
  */
 @Component({
   selector: 'app-result-view',
-  imports: [SlideGrid, SlideTable, TextView],
+  imports: [NgTemplateOutlet, SlideGrid, SlideTable, TextView],
   template: `
     <div class="head">
       <h2>{{ store.name() ? t.headingOf(store.name()!) : t.heading }}</h2>
@@ -75,7 +83,9 @@ import { SlideTable } from './slide-table';
                     role="radio"
                     class="tab"
                     [attr.aria-checked]="store.slidesView() === view"
+                    [tabindex]="store.slidesView() === view ? 0 : -1"
                     (click)="store.setSlidesView(view)"
+                    (keydown)="onViewKey($event)"
                   >
                     <i
                       class="fa"
@@ -109,19 +119,7 @@ import { SlideTable } from './slide-table';
             @if (store.locked()) {
               <p class="note">{{ t.lockedByJob }}</p>
             } @else if (store.notesEdited() && store.excludedCount() > 0) {
-              <p class="note">
-                {{ rewriteAsked() ? t.rewriteAsk : t.notesEdited }}
-                @if (rewriteAsked()) {
-                  <button type="button" class="btn" (click)="rewrite()">{{ t.rewriteYes }}</button>
-                  <button type="button" class="btn" (click)="rewriteAsked.set(false)">
-                    {{ t.rewriteNo }}
-                  </button>
-                } @else {
-                  <button type="button" class="btn" (click)="rewriteAsked.set(true)">
-                    {{ t.rewriteNotes }}
-                  </button>
-                }
-              </p>
+              <ng-container [ngTemplateOutlet]="rewriteNotes" />
             } @else if (store.slidesView() === 'grid') {
               <p class="note">{{ t.gridHint }}</p>
             }
@@ -143,7 +141,8 @@ import { SlideTable } from './slide-table';
                 <button
                   type="button"
                   class="btn btn-primary"
-                  [disabled]="store.saving() || draft.text.trim() === ''"
+                  [disabled]="store.saving() || store.locked() || draft.text.trim() === ''"
+                  [title]="store.locked() ? t.lockedByJob : ''"
                   (click)="store.saveDraft()"
                 >
                   <i class="fa fa-check" aria-hidden="true"></i> {{ t.save }}
@@ -159,6 +158,9 @@ import { SlideTable } from './slide-table';
                 (valueChange)="store.setDraft($event)"
               />
             } @else {
+              @if (store.tab() === 'notes' && store.notesEdited() && !store.locked()) {
+                <ng-container [ngTemplateOutlet]="rewriteNotes" />
+              }
               @if (store.editMode(); as mode) {
                 <div class="bar">
                   @if (store.edited()) {
@@ -167,6 +169,16 @@ import { SlideTable } from './slide-table';
                     </span>
                   }
                   <span class="spacer"></span>
+                  @if (store.edited() && store.tab() !== 'notes') {
+                    <button
+                      type="button"
+                      class="btn"
+                      [disabled]="store.saving()"
+                      (click)="store.release()"
+                    >
+                      <i class="fa fa-undo" aria-hidden="true"></i> {{ t.release }}
+                    </button>
+                  }
                   <button type="button" class="btn" (click)="store.startEdit()">
                     <i
                       class="fa"
@@ -200,6 +212,22 @@ import { SlideTable } from './slide-table';
         }
       }
     </div>
+
+    <ng-template #rewriteNotes>
+      <p class="note">
+        {{ rewriteAsked() ? t.rewriteAsk : t.notesEdited }}
+        @if (rewriteAsked()) {
+          <button type="button" class="btn" (click)="rewrite()">{{ t.rewriteYes }}</button>
+          <button type="button" class="btn" (click)="rewriteAsked.set(false)">
+            {{ t.rewriteNo }}
+          </button>
+        } @else {
+          <button type="button" class="btn" (click)="rewriteAsked.set(true)">
+            {{ t.rewriteNotes }}
+          </button>
+        }
+      </p>
+    </ng-template>
   `,
   styleUrl: './result-view.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -250,6 +278,31 @@ export class ResultView {
     (evt.currentTarget as HTMLElement).parentElement
       ?.querySelector<HTMLElement>(`#kn-tab-${to}`)
       ?.focus();
+  }
+
+  constructor() {
+    // a question that was asked about one folder is not an answer for the next one
+    effect(() => {
+      this.store.name();
+      this.rewriteAsked.set(false);
+    });
+  }
+
+  /** The two views are a radio group: the arrow keys choose, the one in use is the tab stop. */
+  protected onViewKey(evt: KeyboardEvent): void {
+    const step = ['ArrowRight', 'ArrowDown'].includes(evt.key)
+      ? 1
+      : ['ArrowLeft', 'ArrowUp'].includes(evt.key)
+        ? -1
+        : 0;
+    if (step === 0) {
+      return;
+    }
+    evt.preventDefault();
+    const at = this.views.indexOf(this.store.slidesView());
+    this.store.setSlidesView(this.views[(at + step + this.views.length) % this.views.length]);
+    const group = (evt.currentTarget as HTMLElement).parentElement;
+    queueMicrotask(() => group?.querySelector<HTMLElement>('[aria-checked=true]')?.focus());
   }
 
   /** The button of the grid: the slide whose tile has the focus. */

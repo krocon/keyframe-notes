@@ -23,6 +23,12 @@ export abstract class ResultsApi {
   ): Promise<VideoResult | null>;
   /** Writes the notes again from the slides and the transcript – also over edited notes. */
   abstract rewriteNotes(targetDir: string, targetName: string): Promise<VideoResult | null>;
+  /** Hands an edited text back to the runs: the next one may write it again. */
+  abstract release(
+    targetDir: string,
+    targetName: string,
+    kind: EditableKind,
+  ): Promise<VideoResult | null>;
   /** Saves a text the user edited or pasted, named by kind. */
   abstract save(
     targetDir: string,
@@ -68,6 +74,10 @@ export class TauriResultsApi extends ResultsApi {
 
   rewriteNotes(targetDir: string, targetName: string): Promise<VideoResult | null> {
     return call('rewrite_notes', { targetDir, targetName });
+  }
+
+  release(targetDir: string, targetName: string, kind: EditableKind): Promise<VideoResult | null> {
+    return call('release_artefact', { targetDir, targetName, kind });
   }
 
   save(

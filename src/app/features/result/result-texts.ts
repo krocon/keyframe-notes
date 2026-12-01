@@ -40,6 +40,7 @@ const EN = {
   save: 'Save',
   discard: 'Discard',
   editedByHand: 'edited by hand – no run writes over it',
+  release: 'Let the runs write this again',
   lockedByJob: 'A job runs – nothing can be changed until it ends.',
   noSlides: 'No slides.',
   numbers: (slides: number, words: number, wpm: string) =>
