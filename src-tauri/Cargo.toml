@@ -1,6 +1,6 @@
 [package]
 name = "keyframe-notes"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turns YouTube videos into a folder of notes: video, slides, transcript, summary, remake prompt"
 authors = ["Marc Kronberg"]
 license = "MIT"

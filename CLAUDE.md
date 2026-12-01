@@ -13,6 +13,9 @@
 
 ## 1. Stand
 
+- **Prompt 006 (Pakete und Release) ist umgesetzt** (`prompts/done/006-pakete-und-release*.md`): Version 0.2.0,
+  eigenes Icon, Bundle-Ziele für macOS/Windows/Linux, `THIRD-PARTY-NOTICES.txt`, CI-Vorlagen unter `docs/ci/`,
+  `docs/release.md`. Gebaut und angesehen: `.app`/`.dmg` auf Marcs Mac. **Nichts ist getaggt oder veröffentlicht.**
 - **Prompt 005 (Bildsprache per KI) ist umgesetzt** (`prompts/done/005-bildsprache*.md`): zwei Stufen, die Bilder
   an die KI schicken – `slideReview` (Art und wichtige Seiten je Slide, Antwort = streng geparstes JSON) und
   `visualStyle` (`visual-style.md`). Die Claude-CLI bekommt Bilder über `--input-format stream-json`. Am Testvideo
@@ -46,7 +49,9 @@
 | Lint / Format | `pnpm lint`, `pnpm format`, `pnpm format:check` |
 | Frontend-Build | `pnpm build` |
 | Rust | `pnpm rust:fmt`, `pnpm rust:lint` (clippy `-D warnings`), `pnpm rust:test` |
-| Skript-Tests | `pnpm scripts:test` (`node --test`: Version, Architekturregeln) |
+| Skript-Tests | `pnpm scripts:test` (`node --test`: Version, Architekturregeln, Notices, Release-Notizen) |
+| Lizenztexte | `pnpm notices` (schreibt `THIRD-PARTY-NOTICES.txt`), `pnpm notices:check` (Teil von `pnpm check`) |
+| Pakete | `pnpm tauri:build:mac` (`.app`, `.dmg`); `pnpm icon` (Icon neu zeichnen, braucht `magick`); `pnpm release:notes` |
 | Version | `pnpm version:check`, `pnpm version:set X.Y.Z` (Quelle `package.json`) |
 | Alles prüfen | `pnpm check` |
 | Debug-Build | `pnpm tauri build --debug --no-bundle`; als `.app`: `pnpm tauri build --debug --bundles app` |
@@ -112,8 +117,9 @@ src-tauri/                   Rust (Tauri 2)
   src/tools/, platform/      Programme finden; Prozessgruppen; große Dateien klonen/kopieren (`files.rs`)
   src/text.rs, time.rs, fs_atomic.rs, about.rs
   capabilities/default.json  nur core:default
-scripts/                     version.mjs, architecture.test.mjs (Regeln aus §4 am Quelltext)
-docs/                        architecture.md
+scripts/                     version.mjs, architecture.test.mjs (Regeln aus §4 am Quelltext), notices.mjs (+ notices/),
+                             release-notes.mjs
+docs/                        architecture.md, release.md (Pakete, Checkliste, Signierung), ci/ (Workflow-Vorlagen)
 prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, README = Index)
 .work/                       Probeläufe, Messskripte, Testvideo – gitignored
 ```
@@ -259,4 +265,7 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
 - Eigene Lizenz: **MIT** (`LICENSE`, `package.json`, `Cargo.toml`, `bundle.license`).
 - GuiExpert Table, editlicious-editor, Files and Folders: MIT, gleicher Autor.
 - Font Awesome 4.5.0: Font SIL OFL 1.1, CSS MIT.
-- yt-dlp (Unlicense, Binaries GPLv3+) und ffmpeg (LGPL/GPL) werden **nicht gebündelt** – der Nutzer installiert sie.
+- yt-dlp (Unlicense, Binaries GPLv3+), ffmpeg (LGPL/GPL) und whisper.cpp (MIT) werden **nicht gebündelt** – der
+  Nutzer installiert sie.
+- `THIRD-PARTY-NOTICES.txt` (erzeugt, nie von Hand ändern) nennt alles, was im Paket steckt. **Nach jeder neuen
+  oder geänderten Abhängigkeit `pnpm notices`** – sonst scheitert `pnpm check`.

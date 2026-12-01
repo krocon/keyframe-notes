@@ -41,6 +41,7 @@ Fenster (Angular 22, zoneless)                         Rust (Tauri 2)
 | A13 | Bildadressen (`knslide`-Tokens) bleiben gleich, solange die Datei dieselbe ist (Pfad, Größe, Änderungszeit) | nach jedem Aussortieren liest das Fenster den Ordner neu – mit neuen Adressen lüde es jedes Bild noch einmal. Eine neu geschriebene Datei bekommt eine neue Adresse, die alte erlischt |
 | A14 | Auswahl der Slides und Bildsprache sind **zwei** KI-Stufen (`slideReview`, `visualStyle`), Design 005 | viele kleine Bilder mit JSON-Antwort und wenige große mit Markdown-Antwort haben verschiedene Kosten, Fehlerbilder und Regeln fürs Überspringen; die Auswahl steht fest, bevor große Bilder geschickt werden |
 | A15 | Die Zustimmung trägt eine Version (`ai.consentVersion`) und merkt sich, ob sie die Bilder nannte (`ai.consentImages`) | seit 005 gehen alle Slides als kleine Bilder an den Anbieter, auch an die CLI – ein Ja zum alten Text („Sprechtext und bis zu acht Bilder“) oder zu „nur Text“ deckt das nicht |
+| A16 | Workflows nur als Vorlagen (`docs/ci/`), kein Tag und kein Release ohne Marc (Design 006) | ein aktiver Workflow läuft auf seinem Konto, ein Release ist öffentlich – beides schaltet er selbst ein |
 | A17 | Kein `@` erreicht die Claude-CLI (`claude_cli::without_mentions`: jedes wird `＠`) | die CLI öffnet jede Datei, die ihr Prompt als `@pfad` nennt, und schickt den Inhalt mit – auch mit `--tools ""`, als Text und als stream-json (gemessen 2.1.327, Review 005). Sprechtext und Titel sind fremder Text; sie dürfen keine Datei dieses Rechners wählen. Nach einem Update der CLI neu messen: `cargo test real_mention -- --ignored` |
 | A18 | Texte aus Bildern (`visualStyle`, `remakePrompt`) merken sich Erkennung, aussortierte und gezeigte Slides (`slidesId`, `excluded`, `shown`); was da ist, bleibt, wenn es niemand neu machen könnte | sonst bliebe ein Text aus den falschen Bildern für immer – oder eine abgeschaltete KI versteckte einen fertigen Text (Review 005 #1, #4) |
 | A8 | Texte zur Laufzeit aus Katalogen (en = Quelle, de dazu), Sprache des Systems beim Start | Mechanik aus Files and Folders (Design 015); eine Einstellung für die Sprache kommt mit den Einstellungen |
@@ -123,6 +124,10 @@ kommen mit ihrer Herkunft in diese Tabelle, sobald sie im Repo sind.
 | Was | Lizenz | Wofür |
 |---|---|---|
 | Font Awesome 4.5.0 (`src/assets/font-awesome-4.5.0/`) | Font SIL OFL 1.1, CSS MIT | Icons der gesamten UI |
+| `THIRD-PARTY-NOTICES.txt` (erzeugt von `scripts/notices.mjs`) | – | Lizenztexte aller Crates, npm-Pakete und mitgelieferten Dateien; Ressource in jedem Paket |
+
+`scripts/notices.mjs`, `scripts/release-notes.mjs`, `docs/ci/` und das Gerüst von `docs/release.md` stammen aus
+Files and Folders (Design 017) und sind angepasst (Design 006).
 
 ## Sicherheit
 

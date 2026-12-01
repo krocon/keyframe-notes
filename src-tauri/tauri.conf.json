@@ -25,20 +25,30 @@
     "security": {
       "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: knslide: http://knslide.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
       "devCsp": null,
-      "dangerousDisableAssetCspModification": ["style-src"]
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
     }
   },
   "bundle": {
     "active": true,
     "license": "MIT",
     "licenseFile": "../LICENSE",
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg",
+      "nsis",
+      "msi",
+      "deb",
+      "rpm",
+      "appimage"
+    ],
     "publisher": "Marc Kronberg",
     "copyright": "© 2026 Marc Kronberg",
     "homepage": "https://github.com/krocon/keyframe-notes",
     "category": "Productivity",
-    "shortDescription": "YouTube videos as a folder of notes",
-    "longDescription": "Keyframe Notes downloads YouTube videos and writes a folder per video: the video, the slides as still images, the transcript, a summary and a prompt for producing a new video in the same style.",
+    "shortDescription": "Videos as a folder of notes",
+    "longDescription": "Keyframe Notes turns YouTube videos and video files of your own into a folder per video: the video, the slides as still images, the transcript, notes, a summary and a prompt for producing a new video in the same style. It runs yt-dlp, ffmpeg and whisper.cpp that you installed yourself.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -47,7 +57,57 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "12.0"
+      "minimumSystemVersion": "12.0",
+      "hardenedRuntime": true,
+      "signingIdentity": null,
+      "dmg": {
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 180,
+          "y": 170
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 170
+        }
+      }
+    },
+    "resources": {
+      "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+    },
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": "http://timestamp.digicert.com",
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "wix": {
+        "language": "en-US",
+        "upgradeCode": "a5a1068b-040e-599e-899a-350cc9b9cd07"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "German"
+        ],
+        "displayLanguageSelector": false
+      }
+    },
+    "linux": {
+      "deb": {
+        "section": "video"
+      },
+      "rpm": {
+        "release": "1"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
     }
   }
 }

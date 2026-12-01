@@ -36,8 +36,10 @@ das Durchsehen und Bearbeiten des Ergebnisses (004) und die Bildsprache per KI (
 - ✅ **Bildsprache per KI:** Die KI sieht alle Slides als kleine Bilder, sagt, was Folie, Titel oder Sprecherbild
   ist, und nennt die wichtigen Seiten; aus ihnen entsteht `visual-style.md`. Sprecherbilder sortiert man mit einem
   Knopf aus – die KI selbst sortiert nie. Am Testvideo mit der Claude-CLI gelaufen: 90 Slides, 6 Sprecherbilder
-- ⏳ Noch nicht: Pakete –
-  siehe [`prompts/README.md`](prompts/README.md)
+- ✅ **Pakete:** `.app` und `.dmg` für macOS lassen sich bauen (eigenes Icon, Lizenztexte aller Bestandteile im
+  Paket); die Einstellungen für Windows und Linux und die Workflows dafür liegen als Vorlagen bereit
+  ([`docs/release.md`](docs/release.md), [`docs/ci/`](docs/ci/README.md))
+- ⏳ Als Nächstes: Übergabe an `videoserien` – siehe [`prompts/README.md`](prompts/README.md)
 
 Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind nicht gebaut.
 
@@ -59,10 +61,28 @@ TARGET/<targetname>/
   ai/*.request.md         was an die KI geschickt wurde – oder würde
 ```
 
+## Installation
+
+Es gibt noch **kein veröffentlichtes Release**. Wer ein Paket baut oder bekommt (`.dmg`, später `-setup.exe`,
+`.msi`, `.deb`, `.rpm`, `.AppImage`):
+
+| System | Mindestens | Paket |
+|---|---|---|
+| macOS | 12 | `.dmg` – App nach „Programme“ ziehen |
+| Windows | 10/11 x64 | `-setup.exe` (ohne Admin-Rechte) oder `.msi` |
+| Linux | WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 36+) | `.deb`, `.rpm`, `.AppImage` |
+
+Die Pakete sind **nicht signiert**. macOS: beim ersten Start Rechtsklick auf die App → „Öffnen“; meldet macOS, die
+App sei „beschädigt“, hilft `xattr -dr com.apple.quarantine "/Applications/Keyframe Notes.app"`. Windows:
+SmartScreen → „Weitere Informationen“ → „Trotzdem ausführen“.
+
+yt-dlp, ffmpeg und whisper.cpp sind **nicht im Paket** – siehe „Voraussetzungen“. Die Lizenztexte aller
+Bestandteile der App stehen in [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt) und liegen jedem Paket bei.
+
 ## Voraussetzungen
 
-- Node ≥ 22.22.3, pnpm 10, Rust stable ≥ 1.93
-- `yt-dlp` und `ffmpeg` mit `ffprobe` (macOS: `brew install yt-dlp ffmpeg`), empfohlen `deno`. Für Videodateien
+- Zum Bauen: Node ≥ 22.22.3, pnpm 10, Rust stable ≥ 1.93
+- Zum Benutzen: `yt-dlp` und `ffmpeg` mit `ffprobe` (macOS: `brew install yt-dlp ffmpeg`), empfohlen `deno`. Für Videodateien
   des eigenen Rechners genügt ffmpeg. Keyframe Notes sucht diese
   Programme nur – es lädt, installiert und aktualisiert sie nie.
 - Optional, für Videos ohne Untertitel: `whisper-cli` aus whisper.cpp (macOS: `brew install whisper-cpp`) und eine
@@ -73,7 +93,8 @@ TARGET/<targetname>/
 ```bash
 pnpm install
 pnpm tauri dev      # App starten (Dev-Server auf Port 1421 + Fenster)
-pnpm check          # Version, Skript-Tests, Format, Lint, Frontend-Tests, Build, Rust fmt/clippy/Tests
+pnpm check          # Version, Skript-Tests, Format, Lint, Frontend-Tests, Build, Rust fmt/clippy/Tests, Notices
+pnpm tauri:build:mac  # .app und .dmg unter src-tauri/target/release/bundle/
 ```
 
 Weitere Befehle, Layout und Regeln: [`CLAUDE.md`](CLAUDE.md). Entscheidungen und Abhängigkeiten:

@@ -18,6 +18,18 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   Danach: `KN_E2E_TARGET=<Ordner> KN_WHISPER_MODEL=<Datei> cargo test real_run -- --ignored --nocapture`.
   Dabei auch ansehen: Sprachen ohne Leerzeichen (mit `--split-on-word` ist dort ein „Wort“ ein ganzes Segment).
 
+- **Claude-CLI und `@datei`** (Review 005, behoben): Bis zum 01.12.2026 konnte ein Untertitel oder Titel mit
+  `@/pfad/zu/datei` die CLI eine Datei dieses Rechners öffnen und an ihren Anbieter mitschicken lassen (Anbieter
+  `claudeCli`, seit Prompt 001; gemessen mit 2.1.327). Jetzt erreicht kein `@` mehr die CLI. Für Marc: Wer mit
+  dem alten Stand fremde Videos über die CLI verarbeitet hat, kann in `ai/*.request.md` der Ordner nach Zeilen
+  mit `@/` suchen. Nach jedem Update der CLI neu messen: `cargo test real_mention -- --ignored --nocapture`.
+- **Release 0.2.0** (Prompt 006): vorbereitet – Version gesetzt, `.dmg` baut, Notizen mit `pnpm release:notes`.
+  Tag `v0.2.0` und GitHub-Release sind Marcs Schritt (`docs/release.md`). Vorher: die CI-Vorlagen einschalten?
+- **GuiExpert Table 1.1.120** liegt nicht auf npm: Der Lauf „Publish to npm“ scheiterte am 01.12.2026 an einem
+  Browser-Test (`mouse-press-lost.realmouse.browser.spec.ts:540`, derselbe Test fiel schon bei 1.1.119 einmal auf
+  macOS durch). Nach dem Veröffentlichen: beide Pakete auf 1.1.120/22.1.120 heben, `SlidePictures` entfernen
+  (`slide-table.ts`, `slide-grid.ts`: die Table behält dann die Zellen sichtbarer Zeilen), im Fenster ansehen.
+
 ## 2. Prompt 001, Reste
 
 - **Aus dem Review (Design 001, „Externes Review“), Marcs Entscheidung:** Programmpfade und Zielordner nur noch
@@ -26,14 +38,15 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   Bilder oder Sprechtext geändert haben (#5); Markdown aus Untertiteln in `notes.md` entschärfen (#6).
 
 - Nach der Abnahme: Prompt und Design nach `prompts/done/` verschieben (`git mv`), Index anpassen.
-- Review 001 #5 (halb erledigt): Zusammenfassung und Bildsprache werden nicht neu angefragt, wenn sich Sprache
-  oder Sprechtext ändern oder die Slides neu erkannt werden. Seit 005 merken sich Bildsprache und Nachbau-Prompt
-  nur, welche Slides aussortiert waren.
+- Review 001 #5 (halb erledigt): Die KI-Texte werden nicht neu angefragt, wenn sich Sprache oder Sprechtext
+  ändern. Seit 005 merken sich Bildsprache und Nachbau-Prompt die Erkennung der Slides, die aussortierten und die
+  gezeigten Slides (`slidesId`, `excluded`, `shown`); die Zusammenfassung hängt nicht an den Slides.
 
 ## 3. Später
 
-- **App-Icon:** `src-tauri/icons/source/app-icon.png` ist ein Platzhalter. Echtes Icon, Pakete je OS, Signierung,
-  `THIRD-PARTY-NOTICES.txt` (Font Awesome, editlicious, GuiExpert, Crates) → Prompt 006.
+- **Pakete (Prompt 006):** Das Icon ist ein erster Entwurf (`src-tauri/icons/source/make-icon.sh`). Offen:
+  Signierung und Notarisierung (ohne Zertifikat fragt der Schlüsselbund nach jedem Build erneut), Windows- und
+  Linux-Pakete wirklich bauen (Workflow-Vorlagen in `docs/ci/`), Updater.
 - **`docs/themes.md`** stammt aus Files and Folders und beschreibt dessen Farbschemata. Hier gibt es bisher nur
   hell/dunkel nach dem System (`src/styles.css`). Entscheiden: Schemata übernehmen (eigener Prompt) oder die Datei
   entfernen.
