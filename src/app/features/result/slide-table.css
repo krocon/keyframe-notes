@@ -1,0 +1,52 @@
+app-slide-table {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+
+  & .table {
+    flex: 1;
+    min-height: 0;
+    display: block;
+  }
+
+  & .kn-slide-cell {
+    display: flex;
+    align-items: center;
+    padding: var(--spacing-1) var(--spacing-2);
+    overflow: hidden;
+  }
+
+  & .kn-slide-time {
+    align-items: flex-start;
+    padding-top: var(--spacing-2);
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  & .kn-slide-picture img {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-raised);
+    object-fit: contain;
+  }
+
+  & .kn-slide-text {
+    align-items: flex-start;
+
+    & p {
+      display: -webkit-box;
+      margin: 0;
+      overflow: hidden;
+      white-space: normal;
+      line-height: 1.35;
+      -webkit-line-clamp: 4;
+      line-clamp: 4;
+      -webkit-box-orient: vertical;
+    }
+  }
+}

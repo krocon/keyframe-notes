@@ -87,3 +87,32 @@
     color: inherit;
   }
 }
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1) var(--spacing-4);
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-size-xs);
+
+  & .ok {
+    color: var(--color-ok);
+  }
+}
+
+.buttons {
+  display: flex;
+  gap: var(--spacing-2);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}

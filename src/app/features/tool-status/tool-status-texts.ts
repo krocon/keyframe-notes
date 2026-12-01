@@ -3,6 +3,8 @@ import { TOOL_STATUS_TEXTS_DE } from './tool-status-texts.de';
 
 const EN = {
   heading: 'External tools',
+  details: 'Details',
+  less: 'Less',
   searchAgain: 'Search again',
   searching: 'Looking for yt-dlp, ffmpeg and a JavaScript runtime …',
   names: {

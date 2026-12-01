@@ -29,6 +29,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "{editlicious-editor.js,worker-*.js,ed_wasm.js,ed_wasm_bg.wasm}",
+                "input": "node_modules/editlicious-editor",
+                "output": "editlicious"
               }
             ],
             "styles": ["src/styles.css"]

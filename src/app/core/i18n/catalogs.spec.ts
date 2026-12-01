@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CATALOGS, setLanguage } from './i18n';
 import '../../app-texts';
 import '../error/app-error-texts';
+import '../../features/result/result-texts';
+import '../../features/settings/settings-texts';
 import '../../features/tool-status/tool-status-texts';
 import '../../features/videos/videos-texts';
 
@@ -9,7 +11,7 @@ import '../../features/videos/videos-texts';
  * Every catalog (`*-texts.ts`) must be imported above – a new one is added here, so its
  * German part is checked. Taken from Files and Folders (design 015).
  */
-const CATALOG_COUNT = 4;
+const CATALOG_COUNT = 6;
 
 /** Same in both languages on purpose (names, symbols, technical terms). */
 const SAME = new Set([
@@ -22,6 +24,7 @@ const SAME = new Set([
   'Download',
   'Slides',
   '#',
+  'Details',
 ]);
 
 const SAMPLE_ARGS: unknown[] = [2, 'x', 3, 4];

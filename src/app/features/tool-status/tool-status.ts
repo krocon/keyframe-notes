@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { errorText } from '../../core/error/app-error';
 import { TOOL_KEYS, ToolKey, ToolState, ToolStatus as Status } from '../../core/tools/tools.models';
 import { ToolsStore } from '../../core/tools/tools.store';
@@ -27,51 +27,78 @@ const ICONS: Readonly<Record<ToolState, string>> = {
 @Component({
   selector: 'app-tool-status',
   template: `
-    <section class="tools" [attr.aria-label]="t.heading" [attr.aria-busy]="store.loading()">
-      <header class="head">
-        <h2>{{ t.heading }}</h2>
-        <button type="button" class="btn" [disabled]="store.loading()" (click)="store.refresh()">
-          <i class="fa fa-refresh" aria-hidden="true"></i>
-          {{ t.searchAgain }}
-        </button>
-      </header>
-
-      @if (store.error(); as error) {
-        <p class="problem" role="alert">{{ errorOf(error) }}</p>
-      } @else if (rows().length) {
-        <ul class="list">
-          @for (row of rows(); track row.key) {
-            <li class="row" [class]="'state-' + row.status.state">
-              <i class="fa fa-fw" [class]="row.icon" aria-hidden="true"></i>
-              <span class="name">{{ row.label }}</span>
-              <span class="state">{{ row.stateText }}</span>
-              @if (row.status.path; as path) {
-                <span class="path">{{ path }}</span>
-              }
-            </li>
-          }
-        </ul>
-        @if (store.report()?.ytDlpOutdated) {
-          <p class="hint">{{ t.outdated }}</p>
+    @if (store.ready() && !expanded()) {
+      <p class="line" [attr.aria-label]="t.heading">
+        @for (row of rows(); track row.key) {
+          <span class="item"
+            ><i
+              class="fa fa-fw"
+              [class]="row.icon"
+              [class.ok]="row.status.state === 'ok'"
+              aria-hidden="true"
+            ></i
+            >{{ row.label }} {{ row.stateText }}</span
+          >
         }
-        @if (store.unusable().length) {
-          <div class="problem" role="alert">
-            <p>{{ t.cannotStart(missingNames()) }}</p>
-            @if (store.report()?.searched; as searched) {
-              <p>{{ t.searchedIn }}</p>
-              <ul class="searched">
-                @for (dir of searched; track dir) {
-                  <li>{{ dir }}</li>
-                }
-              </ul>
+        <button type="button" class="link" (click)="expanded.set(true)">{{ t.details }}</button>
+      </p>
+    } @else {
+      <section class="tools" [attr.aria-label]="t.heading" [attr.aria-busy]="store.loading()">
+        <header class="head">
+          <h2>{{ t.heading }}</h2>
+          <span class="buttons">
+            <button
+              type="button"
+              class="btn"
+              [disabled]="store.loading()"
+              (click)="store.refresh()"
+            >
+              <i class="fa fa-refresh" aria-hidden="true"></i>
+              {{ t.searchAgain }}
+            </button>
+            @if (store.ready()) {
+              <button type="button" class="btn" (click)="expanded.set(false)">{{ t.less }}</button>
             }
-            <p>{{ t.install }}</p>
-          </div>
+          </span>
+        </header>
+
+        @if (store.error(); as error) {
+          <p class="problem" role="alert">{{ errorOf(error) }}</p>
+        } @else if (rows().length) {
+          <ul class="list">
+            @for (row of rows(); track row.key) {
+              <li class="row" [class]="'state-' + row.status.state">
+                <i class="fa fa-fw" [class]="row.icon" aria-hidden="true"></i>
+                <span class="name">{{ row.label }}</span>
+                <span class="state">{{ row.stateText }}</span>
+                @if (row.status.path; as path) {
+                  <span class="path">{{ path }}</span>
+                }
+              </li>
+            }
+          </ul>
+          @if (store.report()?.ytDlpOutdated) {
+            <p class="hint">{{ t.outdated }}</p>
+          }
+          @if (store.unusable().length) {
+            <div class="problem" role="alert">
+              <p>{{ t.cannotStart(missingNames()) }}</p>
+              @if (store.report()?.searched; as searched) {
+                <p>{{ t.searchedIn }}</p>
+                <ul class="searched">
+                  @for (dir of searched; track dir) {
+                    <li>{{ dir }}</li>
+                  }
+                </ul>
+              }
+              <p>{{ t.install }}</p>
+            </div>
+          }
+        } @else {
+          <p class="hint" role="status">{{ t.searching }}</p>
         }
-      } @else {
-        <p class="hint" role="status">{{ t.searching }}</p>
-      }
-    </section>
+      </section>
+    }
   `,
   styleUrl: './tool-status.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -79,6 +106,8 @@ const ICONS: Readonly<Record<ToolState, string>> = {
 export class ToolStatus {
   protected readonly store = inject(ToolsStore);
   protected readonly t = TOOL_STATUS_TEXTS;
+  /** The full list although everything is found. */
+  protected readonly expanded = signal(false);
 
   protected readonly rows = computed<readonly Row[]>(() => {
     const report = this.store.report();

@@ -1,0 +1,44 @@
+import type { Translation } from '../../core/i18n/i18n';
+import type { ResultTexts } from './result-texts';
+
+export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
+  heading: 'Ergebnis',
+  headingOf: (name: string) => `Ergebnis: ${name}`,
+  tabs: {
+    slides: 'Slides',
+    notes: 'Mitschrift',
+    transcript: 'Sprechtext',
+    summary: 'Zusammenfassung',
+    remakePrompt: 'Nachbau-Prompt',
+  },
+  tabList: 'Teile des Ergebnisses',
+  nothingSelected: 'Wähle eine Zeile der Liste, um zu sehen, was in ihrem Ordner liegt.',
+  nothingYet: 'Für diese Zeile gibt es noch keinen Ordner. „Start“ legt ihn an.',
+  loading: 'Lese …',
+  colTime: 'Zeit',
+  colPicture: 'Bild',
+  colText: 'Text bis zum nächsten Slide',
+  slideAlt: (n: number) => `Slide ${n}`,
+  noSlides: 'Keine Slides.',
+  numbers: (slides: number, words: number, wpm: string) =>
+    `${slides} Slides · ${words} Wörter · ${wpm} Wörter je Minute`,
+  copy: 'Kopieren',
+  copied: 'Kopiert.',
+  request:
+    'Das ist die Anfrage an die KI. Kopiere sie in eine KI deiner Wahl oder wähle in den Einstellungen einen Anbieter.',
+  states: {
+    pending: 'Noch nicht erzeugt.',
+    running: 'Wird gerade erzeugt …',
+    missing: 'Dafür fehlt die Grundlage.',
+    skipped: 'Übersprungen, weil etwas fehlt, das dafür nötig ist.',
+    needsAi: 'Es ist kein KI-Anbieter eingeschaltet.',
+    failed: 'Das hat nicht geklappt.',
+  },
+  reasons: {
+    no_subtitles: 'Das Video hat keine Untertitel in seiner eigenen Sprache.',
+    no_transcript: 'Es gibt keinen Sprechtext.',
+    no_video: 'Das Video wurde nicht geladen.',
+    no_slides: 'Es gibt keine Slides.',
+    no_probe: 'Das Video konnte nicht nachgesehen werden.',
+  },
+};

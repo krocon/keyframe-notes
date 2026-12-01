@@ -1,0 +1,60 @@
+import type { Translation } from '../../core/i18n/i18n';
+import type { SettingsTexts } from './settings-texts';
+
+export const SETTINGS_TEXTS_DE: Translation<SettingsTexts> = {
+  open: 'Einstellungen',
+  title: 'Einstellungen',
+  save: 'Speichern',
+  cancel: 'Abbrechen',
+  general: 'Allgemein',
+  uiLanguage: 'Sprache der App',
+  uiLanguages: { system: 'wie das System', en: 'Englisch', de: 'Deutsch' },
+  maxHeight: 'Video höchstens',
+  heightOf: (h: number) => `${h}p`,
+  tools: 'Programme (leer = suchen)',
+  ytDlpPath: 'yt-dlp',
+  ffmpegPath: 'ffmpeg',
+  jsRuntimePath: 'deno oder node',
+  pathPlaceholder: 'absoluter Pfad',
+  slides: 'Slides',
+  changeThreshold: 'Eine Seite wechselt ab einer Differenz von (1–60)',
+  minDwellSeconds: 'Eine Seite steht mindestens (Sekunden)',
+  sameThreshold: 'Dieselbe Seite bis zu einem Hash-Abstand von (0–32)',
+  maxSlides: 'Höchstens (Slides)',
+  mergeGrowing: 'Eine Seite mit gleichbleibender Überschrift ist eine Seite, die wächst',
+  ai: 'KI',
+  provider: 'Anbieter',
+  providers: {
+    off: 'keiner – nur die Anfragen schreiben',
+    anthropic: 'Anthropic-API',
+    claudeCli: 'Claude-CLI auf diesem Rechner',
+  },
+  model: 'Modell',
+  aiLanguage: 'Sprache der KI-Texte',
+  aiLanguages: { video: 'wie das Video', de: 'Deutsch', en: 'Englisch' },
+  images: 'Bis zu acht Slides mitschicken (nur Anthropic-API)',
+  fallbacks: 'Ein anderes Modell antworten lassen, wenn das gewählte ablehnt',
+  key: 'API-Schlüssel',
+  keyStored: 'Ein Schlüssel liegt im Schlüsselbund des Systems.',
+  keyMissing: 'Es ist kein Schlüssel hinterlegt.',
+  keyPlaceholder: 'neuer Schlüssel – er geht in den Schlüsselbund und wird nie wieder angezeigt',
+  keyDelete: 'Schlüssel löschen',
+  rules: 'Produktionsvorgaben',
+  rulesHint: 'Freier Markdown-Text. Er wird jedem Nachbau-Prompt wörtlich angehängt.',
+  problems: 'Teile der Einstellungsdatei waren nicht lesbar und wurden zurückgesetzt.',
+  newer:
+    'Die Einstellungen stammen von einer neueren Version der App und lassen sich hier nicht ändern.',
+  consentTitle: 'An den KI-Anbieter senden?',
+  consentWhat: (provider: string, model: string) =>
+    `Zusammenfassung und Nachbau-Prompt schreibt ${provider} (Modell ${model}). Dafür schickt die App:`,
+  consentItems: {
+    transcript: 'den Sprechtext des Videos, mit Titel und Kanal',
+    numbers: 'die gezählten Kennzahlen (Dauer, Wörter, Slides)',
+    images: 'bis zu acht Slides als Bilder',
+  },
+  consentCli:
+    'Die Claude-CLI läuft auf diesem Rechner ohne Werkzeuge in einem leeren Ordner und schickt den Text an ihren eigenen Anbieter.',
+  consentOnce:
+    'Gefragt wird einmal je Anbieter. In den Einstellungen lässt sich der Anbieter jederzeit abschalten.',
+  consentYes: 'Einverstanden und starten',
+};

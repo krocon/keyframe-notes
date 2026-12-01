@@ -26,6 +26,13 @@ describe('ToolStatus', () => {
   }
 
   const rows = () => [...el.querySelectorAll('.row')].map((r) => r.textContent?.trim());
+  const items = () => [...el.querySelectorAll('.item')].map((r) => r.textContent?.trim());
+
+  /** While all is well the status is one line; "Details" shows the list. */
+  async function expand(): Promise<void> {
+    (el.querySelector('.link') as HTMLButtonElement).click();
+    await fixture.whenStable();
+  }
 
   it('asks once when it appears and says that it is searching', async () => {
     await fixture.whenStable();
@@ -36,6 +43,9 @@ describe('ToolStatus', () => {
 
   it('lists what was found: name, version, path', async () => {
     await answer(report());
+    expect(items()).toEqual(['yt-dlp 2026.11.23', 'ffmpeg 9.1', 'deno 2.9.8']);
+    expect(el.querySelector('.row')).toBeNull();
+    await expand();
     const texts = rows();
     expect(texts).toHaveLength(3);
     expect(texts[0]).toContain('yt-dlp');
@@ -63,6 +73,8 @@ describe('ToolStatus', () => {
   it('does not block on a missing JavaScript runtime, but says so in the row', async () => {
     await answer(report({ jsRuntime: MISSING }));
     expect(el.querySelector('[role=alert]')).toBeNull();
+    expect(items()[2]).toBe('JavaScript runtime not found');
+    await expand();
     expect(rows()[2]).toContain('JavaScript runtime');
     expect(rows()[2]).toContain('not found');
   });
@@ -89,6 +101,8 @@ describe('ToolStatus', () => {
       report({ ytDlp: tool({ version: '<img src=x onerror=alert(1)>', path: '<b>x</b>' }) }),
     );
     expect(el.querySelector('img')).toBeNull();
+    expect(items()[0]).toContain('<img src=x onerror=alert(1)>');
+    await expand();
     expect(el.querySelector('.path b')).toBeNull();
     expect(rows()[0]).toContain('<img src=x onerror=alert(1)>');
   });

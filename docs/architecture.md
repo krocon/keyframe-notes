@@ -82,8 +82,8 @@ kommen mit ihrer Herkunft in diese Tabelle, sobald sie im Repo sind.
 | `@tauri-apps/api` 2 | `invoke`, `isTauri` – nur in den Fassaden |
 | `rxjs`, `tslib` | von Angular verlangt |
 
-Noch nicht installiert, aber verbindlich für Prompt 001 (kommen mit Phase 3): `@guiexpert/table` 1.1.119,
-`@guiexpert/angular-table` 22.1.119, `editlicious-editor` 1.3.0.
+| `@guiexpert/table` 1.1.119, `@guiexpert/angular-table` 22.1.119 | jede Tabelle der App (Videoliste, Slides) – verbindlich, gleicher Autor |
+| `editlicious-editor` 1.3.0 | jedes mehrzeilige Textfeld (Artefakte ansehen, Produktionsvorgaben bearbeiten) – verbindlich, gleicher Autor; zur Laufzeit geladen, nicht gebündelt |
 
 ### npm (Entwicklung)
 
@@ -121,20 +121,25 @@ Noch nicht installiert, aber verbindlich für Prompt 001 (kommen mit Phase 3): `
 
 ```
 default-src 'self';
-script-src 'self';
+script-src 'self' 'wasm-unsafe-eval';
+worker-src 'self';
 style-src 'self' 'unsafe-inline';
-img-src 'self' data:;
+img-src 'self' data: knslide: http://knslide.localhost;
 font-src 'self' data:;
-connect-src ipc: http://ipc.localhost
+connect-src 'self' ipc: http://ipc.localhost
 ```
 
 | Ausnahme | Begründung |
 |---|---|
-| `style-src 'unsafe-inline'` (+ `dangerousDisableAssetCspModification: ["style-src"]`) | Angular setzt Komponenten-Styles zur Laufzeit als `<style>`-Elemente; ohne die Ausnahme hätte die App kein CSS. Skripte bleiben auf `'self'` beschränkt. Übernommen aus Files and Folders |
-| `connect-src ipc: http://ipc.localhost` | der IPC-Kanal von Tauri; es gibt keine andere Verbindung aus dem Fenster – ins Netz geht nur Rust |
+| `style-src 'unsafe-inline'` (+ `dangerousDisableAssetCspModification: ["style-src"]`) | Angular setzt Komponenten-Styles zur Laufzeit als `<style>`-Elemente; ohne die Ausnahme hätte die App kein CSS. Übernommen aus Files and Folders |
+| `script-src 'wasm-unsafe-eval'` | `editlicious-editor` ist eine Rust-Engine als WebAssembly. Die Ausnahme erlaubt nur das Übersetzen von WebAssembly, **nicht** `eval` oder `new Function` für JavaScript – Skripte kommen weiter nur von `'self'` |
+| `worker-src 'self'` | die Engine läuft in einem Web Worker, der aus dem eigenen Ordner `editlicious/` geladen wird |
+| `connect-src 'self'` | der Editor holt seine `.wasm`-Datei per `fetch` aus dem eigenen Ordner; `ipc:` ist der Kanal von Tauri. Ins Netz geht nur Rust |
+| `img-src knslide:` | Slide-Bilder kommen über das eigene Schema mit Tokens (`result.rs`) – kein Zugriff auf Dateien per Pfad |
 
-Geplant mit Phase 3 (Design 001, dort begründet): `script-src 'self' 'wasm-unsafe-eval'` und `worker-src 'self'`
-für die WebAssembly-Engine von `editlicious-editor`, sowie ein eigenes Bild-Schema in `img-src` für die Slides.
+Der Editor wird nicht gebündelt: `angular.json` legt `editlicious-editor.js`, `worker-*.js`, `ed_wasm.js` und
+`ed_wasm_bg.wasm` als Assets nach `editlicious/`, und `shared/text-view/` lädt das Modul zur Laufzeit von dort. So
+findet es Worker und Engine neben sich (sie werden relativ zum Modul gesucht) – im Dev-Server wie im Paket.
 
 ### Fähigkeiten des Fensters
 

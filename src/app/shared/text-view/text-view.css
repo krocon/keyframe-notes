@@ -1,0 +1,37 @@
+:host {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+
+.editor {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+/*
+ * The editor defines its own tokens on its host, some with the names of ours. So ours are
+ * handed over under names of their own (`--kn-editor-*`, set in `styles.css`).
+ */
+editlicious-editor {
+  --ed-bg: var(--kn-editor-bg);
+  --ed-text: var(--kn-editor-text);
+  --ed-gutter-bg: var(--kn-editor-bg);
+  --ed-caret: var(--kn-editor-accent);
+  --syn-heading: var(--kn-editor-accent);
+  --syn-link: var(--kn-editor-accent);
+  --syn-code: var(--kn-editor-code);
+}
+
+.plain {
+  padding: var(--spacing-2) var(--spacing-3);
+  resize: none;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}

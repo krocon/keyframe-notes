@@ -1,0 +1,62 @@
+import { translatable } from '../../core/i18n/i18n';
+import { SETTINGS_TEXTS_DE } from './settings-texts.de';
+
+const EN = {
+  open: 'Settings',
+  title: 'Settings',
+  save: 'Save',
+  cancel: 'Cancel',
+  general: 'General',
+  uiLanguage: 'Language of the app',
+  uiLanguages: { system: 'like the system', en: 'English', de: 'German' },
+  maxHeight: 'Video at most',
+  heightOf: (h: number) => `${h} p`,
+  tools: 'Programs (empty = search)',
+  ytDlpPath: 'yt-dlp',
+  ffmpegPath: 'ffmpeg',
+  jsRuntimePath: 'deno or node',
+  pathPlaceholder: 'absolute path',
+  slides: 'Slides',
+  changeThreshold: 'A page changes above a difference of (1–60)',
+  minDwellSeconds: 'A page stands at least (seconds)',
+  sameThreshold: 'Same page up to a hash distance of (0–32)',
+  maxSlides: 'At most (slides)',
+  mergeGrowing: 'A page whose heading stays is one page that grows',
+  ai: 'AI',
+  provider: 'Provider',
+  providers: {
+    off: 'none – only write the requests',
+    anthropic: 'Anthropic API',
+    claudeCli: 'Claude CLI on this computer',
+  },
+  model: 'Model',
+  aiLanguage: 'Language of the AI texts',
+  aiLanguages: { video: 'like the video', de: 'German', en: 'English' },
+  images: 'Send up to eight slides along (Anthropic API only)',
+  fallbacks: 'Let another model answer if the chosen one declines',
+  key: 'API key',
+  keyStored: 'A key is stored in the keychain of the system.',
+  keyMissing: 'No key is stored.',
+  keyPlaceholder: 'new key – it goes to the keychain and is never shown again',
+  keyDelete: 'Delete key',
+  rules: 'Production rules',
+  rulesHint: 'Free Markdown. It is appended to every remake prompt word for word.',
+  problems: 'Parts of the settings file could not be read and were reset.',
+  newer: 'The settings were written by a newer version of the app and cannot be changed here.',
+  consentTitle: 'Send to the AI provider?',
+  consentWhat: (provider: string, model: string) =>
+    `Summary and remake prompt are written by ${provider} (model ${model}). For that the app sends:`,
+  consentItems: {
+    transcript: 'the transcript of the video, with title and channel',
+    numbers: 'the counted numbers (duration, words, slides)',
+    images: 'up to eight slides as pictures',
+  },
+  consentCli:
+    'The Claude CLI runs on this computer without tools in an empty folder and sends the text to its own provider.',
+  consentOnce:
+    'You are asked once per provider. You can switch the provider off in the settings at any time.',
+  consentYes: 'Agree and start',
+};
+
+export type SettingsTexts = typeof EN;
+export const SETTINGS_TEXTS = translatable('settings', EN, { de: SETTINGS_TEXTS_DE });

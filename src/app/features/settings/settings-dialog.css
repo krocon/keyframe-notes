@@ -1,0 +1,71 @@
+fieldset {
+  display: grid;
+  grid-template-columns: minmax(12rem, 22rem) 1fr;
+  gap: var(--spacing-2) var(--spacing-3);
+  align-items: center;
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-3) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+legend {
+  padding: 0 var(--spacing-1);
+  font-weight: 600;
+}
+
+label {
+  display: contents;
+}
+
+.check {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.wide {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.number {
+  width: 7rem;
+}
+
+select.field,
+input.field:not(.wide, .number) {
+  justify-self: start;
+  min-width: 16rem;
+}
+
+.hint {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.problem {
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.rules {
+  display: flex;
+  flex-direction: column;
+  /* the grid above centres its cells – here the editor takes the whole width */
+  align-items: stretch;
+}
+
+.rules-editor {
+  flex: none;
+  height: 14rem;
+}

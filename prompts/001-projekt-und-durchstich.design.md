@@ -404,4 +404,10 @@ Neue Abhängigkeiten (mit Begründung nach `docs/architecture.md`): `url`, `rfd`
       Table (`isEditable`/`startEditing`). Tippen, Einfügen und Tab arbeiten so wie in jedem Formular; nach einem
       Neuzeichnen bekommt das Feld Fokus und Schreibmarke zurück. Im Browser mit nachgestelltem Backend geprüft.
       45 Frontend-Tests grün.
-- [ ] Phase 3b · [ ] 4 · [ ] 5 · [ ] 6
+- [x] Phase 3b: `shared/text-view/` (Wrapper um `<editlicious-editor>`, zur Laufzeit aus `editlicious/` geladen –
+      Plan A; Textfeld als Rückfall), Ergebnisansicht (`ResultStore`, Slides als GuiExpert Table, vier Texte, Reiter
+      nach APG), Einstellungsdialog und Zustimmungsdialog auf dem nativen `<dialog>`, Werkzeugstatus als eine
+      Zeile, solange alles gefunden ist. CSP um `'wasm-unsafe-eval'`, `worker-src`, `connect-src 'self'` und
+      `knslide:` erweitert (begründet in `docs/architecture.md`). Im Browser mit nachgestelltem Backend geprüft:
+      Editor lädt Worker und Engine, Tabellen zeichnen, Dialog bedienbar. 59 Frontend-Tests grün.
+- [ ] Phase 4 · [ ] 5 · [ ] 6

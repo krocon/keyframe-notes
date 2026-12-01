@@ -3,6 +3,8 @@ import type { ToolStatusTexts } from './tool-status-texts';
 
 export const TOOL_STATUS_TEXTS_DE: Translation<ToolStatusTexts> = {
   heading: 'Externe Werkzeuge',
+  details: 'Details',
+  less: 'Weniger',
   searchAgain: 'Erneut suchen',
   searching: 'Suche yt-dlp, ffmpeg und eine JavaScript-Laufzeit …',
   names: {
