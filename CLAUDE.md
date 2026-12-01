@@ -13,6 +13,9 @@
 
 ## 1. Stand
 
+- **Prompt 004 (Slides durchsehen, Texte bearbeiten) ist umgesetzt** (`prompts/done/004-slides-durchsehen*.md`):
+  Raster-Ansicht der Slides (Cover Grid), Aussortieren (`excluded` in `slides.json`), Vorschaubilder
+  (`slides/thumbs/`), Mitschrift/Zusammenfassung/Nachbau-Prompt von Hand speichern (`edited` im Manifest).
 - **Prompt 003 (lokale Videodateien) ist umgesetzt** (`prompts/done/003-lokale-videodateien*.md`): Eine Zeile kann
   eine Videodatei dieses Rechners nennen, gewählt über einen Dateidialog in Rust; ohne Netz und ohne yt-dlp. Mit
   dem echten ffprobe/ffmpeg an `.work/video/video.webm` gelaufen (`real_file`).
@@ -70,7 +73,8 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   app/features/videos/       VideosStore (Root: Zeilen, Prüfung, der eine Job, Zustimmung), videos-logic.ts (rein),
                              VideoList (Zielordner, Knöpfe), VideoTable (GuiExpert Table, editierbare Zellen)
   app/features/result/       ResultStore (Root: Ordner der gewählten Zeile, Text je Reiter), ResultView (Reiter),
-                             SlideTable (GuiExpert Table), SlidePictures (die `<img>` der letzten Zeilen)
+                             SlideTable (GuiExpert Table), SlideGrid (Cover Grid: durchsehen, aussortieren),
+                             SlidePictures (die `<img>` der letzten Zeilen und Kacheln)
   app/features/settings/     SettingsDialog, ConsentDialog, Texte
   app/features/tool-status/  Werkzeuge: eine Zeile, solange alles da ist; sonst was fehlt und wo gesucht wurde
   app/shared/text-view/      Wrapper um `<editlicious-editor>` – einzige Stelle mit CUSTOM_ELEMENTS_SCHEMA
@@ -98,7 +102,8 @@ src-tauri/                   Rust (Tauri 2)
   src/notes.rs               Mitschrift und Kennzahlen
   src/ai/                    request.rs (Anfragen, Nachbau-Prompt), anthropic.rs, claude_cli.rs
   src/secrets.rs             Schlüsselbund, `Secret`
-  src/result.rs              Ergebnis fürs Fenster: Texte per Art, Bilder über Tokens
+  src/result.rs              Ergebnis fürs Fenster: Texte per Art, Bilder und Vorschaubilder über Tokens
+  src/edit.rs                was der Nutzer nach einem Lauf ändert: Slides aussortieren, Texte von Hand speichern
   src/tools/, platform/      Programme finden; Prozessgruppen; große Dateien klonen/kopieren (`files.rs`)
   src/text.rs, time.rs, fs_atomic.rs, about.rs
   capabilities/default.json  nur core:default
@@ -160,6 +165,12 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
 - **Lange Arbeit ist ein Job** mit Fortschritt über einen `tauri::ipc::Channel`, Abbruch-Token und Beenden der
   Prozessgruppe. **Commands sind nie synchron** (`async fn`, Test `commands::command_rules`); blockierende I/O in
   `spawn_blocking` (`commands::blocking`) oder eigenen Threads.
+- **Was der Nutzer von Hand ändert, bleibt:** Ein Text mit `edited: true` an seiner Stufe wird von keinem Lauf
+  überschrieben (`pipeline.rs`: `notes`, `ai`); ein aussortierter Slide wird nie gelöscht. Schreibende Commands
+  (`set_slides_excluded`, `rewrite_notes`, `save_artefact`) nennen Slides per Nummer und Texte per Art, schreiben nur
+  in einen Ordner mit unserem Manifest und antworten `job_busy`, solange ein Job läuft (`JobManager::when_idle`).
+- **Temp-Dateien der Programme** liegen in einem frischen Ordner `.tmp/w-<Zufallsmarke>` (`Work::fresh_work_dir`):
+  ffmpeg und whisper-cli schreiben durch jeden Link, den sie unter einem bekannten Namen fänden.
 - **Jede Stufe der Pipeline** schreibt in eine Temp-Datei und benennt um; nach einem Abbruch gibt es keine halben
   Enddateien, ein neuer Start überspringt, was laut Manifest fertig ist.
 - **Veraltete Antworten verwerfen** (Request-Sequenz wie in `ToolsStore.refresh`).
@@ -189,6 +200,9 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
 - **Quelle jeder API-Aussage:** das Mono-Repo, lokal `/Users/marckronberg/WebstormProjects/video/2026/guiexpert-table/mono`,
   sonst https://github.com/guiexperttable/mono. Namen nicht raten. Vorbilder in Files and Folders:
   `src/app/features/jobs/job-table.ts`, `features/browser/file-list/table-bridge.ts`, `rename-editor.ts`.
+- Cover Grid (`CoverGridFactory`, Vorbild `features/result/slide-grid.ts`): kein eigenes Auswahlmodell – der
+  Fokus ist die Auswahl; Daten tauschen über `bodyModel.items`/`filteredItems` + `repaintHard()` (nicht `setRows`);
+  volle Breite über die Option `coverGridFill`; Enter/Doppelklick = `(cellActivated)`.
 - Fakten: Host braucht eine feste Höhe; neues `tableModel`/`tableOptions` = Neuaufbau (Zeilen mit `setRows` +
   `repaintHard()` tauschen); Renderer ohne Angular (`CellRendererIf`), Daten nie in `innerHTML`; Farben über
   `--ge-table-*` nur in `styles/ge-table-theme.css`; Table-API nur über eine Bridge-Klasse ansprechen. In jsdom

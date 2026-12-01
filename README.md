@@ -14,7 +14,8 @@ Rust; Tabellen sind [GuiExpert Tables](https://github.com/guiexperttable/mono), 
 
 ## Stand
 
-Umgesetzt sind der erste Durchstich (Prompt 001), der Sprechtext per Whisper (002) und lokale Videodateien (003):
+Umgesetzt sind der erste Durchstich (Prompt 001), der Sprechtext per Whisper (002), lokale Videodateien (003)
+und das Durchsehen und Bearbeiten des Ergebnisses (004):
 
 - ✅ Liste der Videos: URL und Targetname je Zeile, Prüfung ohne Netz (ungültige URL, doppelter Name, fremder
   Ordner), „Aus Zwischenablage einfügen“, „Namen vorschlagen“
@@ -27,7 +28,11 @@ Umgesetzt sind der erste Durchstich (Prompt 001), der Sprechtext per Whisper (00
   getestet (auf dem Entwicklungsrechner ist kein `whisper-cli` installiert)
 - ✅ **Videodateien dieses Rechners** als Quelle („Dateien hinzufügen…“): ohne Netz und ohne yt-dlp; das Video
   wird in den Ordner kopiert (auf APFS als Klon ohne Platzbedarf), der Sprechtext kommt von Whisper
-- ⏳ Noch nicht: Slides von Hand aussortieren, Pakete –
+- ✅ **Slides durchsehen:** Raster mit vielen kleinen Bildern, einzelne Slides aussortieren (nichts wird gelöscht);
+  Mitschrift, Kennzahlen und die Bilder für die KI folgen dem, was bleibt
+- ✅ **Texte bearbeiten:** Mitschrift, Zusammenfassung und Nachbau-Prompt im Editor ändern und speichern – oder,
+  ohne KI-Anbieter, die Antwort einer anderen KI einfügen. Was von Hand gespeichert ist, überschreibt kein Lauf
+- ⏳ Noch nicht: Bildsprache und Auswahl der wichtigen Seiten per KI, Pakete –
   siehe [`prompts/README.md`](prompts/README.md)
 
 Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind nicht gebaut.
@@ -41,7 +46,8 @@ TARGET/<targetname>/
   video.<ext>             das Video
   subtitles.<spur>.vtt    die Untertitel, wie YouTube sie liefert
   transcript.json / .md   Sprechtext in Segmenten (bei Whisper mit der Zeit jedes Worts) / in Absätzen
-  slides/NNNN_hh-mm-ss.jpg, slides/slides.json
+  slides/NNNN_hh-mm-ss.jpg, slides/slides.json   (aussortierte Slides sind dort mit „excluded“ markiert)
+  slides/thumbs/…         Vorschaubilder (480 px) für Tabelle und Raster
   notes.md                je Slide das Bild und der Text bis zum nächsten Slide
   summary.md              Zusammenfassung (KI)
   remake-prompt.md        Prompt für ein neues Video in derselben Art (KI)

@@ -26,7 +26,8 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   Bilder oder Sprechtext geändert haben (#5); Markdown aus Untertiteln in `notes.md` entschärfen (#6).
 
 - Nach der Abnahme: Prompt und Design nach `prompts/done/` verschieben (`git mv`), Index anpassen.
-- Die Kennzahl „Slides“ zählt Sprecherbilder mit (Testvideo: etwa 6 von 90).
+- Die Kennzahl „Slides“ zählt Sprecherbilder mit (Testvideo: etwa 6 von 90) – seit 004 lassen sie sich im Raster
+  aussortieren; von selbst erkennt die App sie nicht (Prompt 005).
 
 ## 3. Später
 
@@ -39,8 +40,6 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   `SlidePictures` hängt das alte `<img>` wieder ein (`// TODO(guiexpert)` in `slide-table.ts`). Im Mono-Repo
   vorgeschlagen: `prompts/029-zellen-beim-scrollen-behalten.md`. Wenn das veröffentlicht ist: Cache entfernen, und
   prüfen, ob die Videoliste Fokus und Cursor noch von Hand wiederherstellen muss.
-- Slide-Bilder gehen in voller Größe (1920 × 1080) ins Fenster, gezeigt werden 160 × 90. Kleine Vorschaubilder aus
-  Rust würden Laden und Speicher sparen.
 - Videoliste: Pfeiltasten zwischen den Zeilen und `Entf` für „Zeile entfernen“ (heute: Tab und der Knopf je Zeile).
 - Die Liste der Zeilen überlebt keinen Neustart der App (nur der Zielordner wird gemerkt).
 - Windows und Linux: Code hinter `cfg`, aber nie gebaut oder gestartet.

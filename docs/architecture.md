@@ -37,6 +37,8 @@ Fenster (Angular 22, zoneless)                         Rust (Tauri 2)
 | A9 | Spracherkennung nur mit **whisper.cpp** (`whisper-cli`), Modell über einen Dateidialog in Rust (Design 002) | das Python-Programm `whisper` und `mlx_whisper` laden fehlende Modelle selbst aus dem Netz; whisper.cpp hat keinen Netzcode. Der Modellpfad ist der erste Pfad, den das Fenster nicht setzen kann (`settings::save_from_window`) |
 | A10 | Videodateien des Rechners nur über einen Dialog in Rust; im Manifest als `file://`-Adresse (Design 003) | das Fenster kann keinen Pfad erfinden (`sources::PickedFiles`), und „derselbe Ordner“ bleibt ein Vergleich von `source.url` – ohne neues Schema |
 | A11 | Das Video einer lokalen Quelle wird in den Ordner **kopiert** (macOS: `clonefile`) | der Ordner soll für sich stehen; auf APFS kostet der Klon weder Zeit noch Platz (gemessen: 447 MB sofort) |
+| A12 | „Aussortiert“ steht am Slide in `slides.json`, „von Hand bearbeitet“ an der Stufe im Manifest (Design 004) | nichts wird gelöscht; alte Dateien bleiben lesbar (Felder mit Default); die Pipeline hat **eine** Regel fürs Überspringen: `edited` schlägt alles |
+| A13 | Bildadressen (`knslide`-Tokens) bleiben gleich, solange die Datei dieselbe ist (Pfad, Größe, Änderungszeit) | nach jedem Aussortieren liest das Fenster den Ordner neu – mit neuen Adressen lüde es jedes Bild noch einmal. Eine neu geschriebene Datei bekommt eine neue Adresse, die alte erlischt |
 | A8 | Texte zur Laufzeit aus Katalogen (en = Quelle, de dazu), Sprache des Systems beim Start | Mechanik aus Files and Folders (Design 015); eine Einstellung für die Sprache kommt mit den Einstellungen |
 
 ## Übernommen aus Files and Folders

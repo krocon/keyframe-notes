@@ -86,7 +86,23 @@ die es weitergibt; das Zeichnen im Browser mit nachgestelltem Backend.
 
 ## Fortschritt
 
-- [ ] Phase 2 Rust
-- [ ] Phase 3 Frontend
-- [ ] Phase 4 Browser
+- [x] Phase 2 Rust (`f32d099`): `edit.rs` (`set_slides_excluded`, `rewrite_notes`, `save_artefact`),
+      `SlideInfo.excluded`, Vorschaubilder in der Stufe `slides` und nachgeholt für alte Ordner, Überspringen
+      bearbeiteter Texte, `JobManager::when_idle`, `VideoResult` mit `thumbUrl`/`excluded`/`edited`. 181 Rust-Tests.
+      Abweichungen vom Entwurf: Die Slides entstehen jetzt in einem frischen Ordner `.tmp/w-<Zufall>` (vorher
+      `.tmp/slides` – derselbe Fehler, den das Review 002 bei der Tonspur fand); Bildadressen bleiben gleich, solange
+      die Datei dieselbe ist (sonst lüde das Raster nach jedem Aussortieren alle Bilder neu).
+- [x] Phase 3 Frontend (`4a220e2`): `SlideGrid` (Cover Grid, `coverGridFill`, Fokus = Auswahl), Umschalter
+      Tabelle/Raster, Aussortieren per Knopf, `Enter`, Doppelklick, `Entf`, `Rücktaste`; Bearbeiten/Speichern/
+      Verwerfen und „Antwort einfügen“ in den Text-Reitern; Rückfrage vor „Mitschrift neu schreiben“. 82
+      Frontend-Tests. Abweichung: „Mitschrift neu schreiben“ erscheint nur, wenn die Mitschrift von Hand bearbeitet
+      ist und Slides aussortiert sind – sonst folgt sie ohnehin von selbst.
+- [x] Phase 4, im Browser mit nachgestelltem Backend (01.12.2026, Chromium, 1280 × 860, dunkel): 90 Slides im
+      Raster, fünf je Zeile über die volle Breite, Bild mit „Nummer · Zeit“; Klick setzt den Fokusrahmen, `Enter`
+      sortiert aus (Kachel blass, Beschriftung durchgestrichen, Zähler „88 von 90 · 2 aussortiert“, Kennzahl im
+      Kopf folgt), Pfeiltasten bewegen den Fokus, `Entf` sortiert aus, der Knopf heißt dann „Wieder aufnehmen“;
+      der Fokus übersteht das Neuzeichnen; Scrollen ohne leere Kacheln. Reiter Zusammenfassung ohne Anbieter:
+      Anfrage mit „Kopieren“ und „Antwort einfügen“ → Editor schreibbar → „Speichern“ ruft `save_artefact` mit Art
+      und Text → „von Hand bearbeitet“, Knopf „Bearbeiten“. Keine Fehler in der Konsole.
+      **Nicht gesehen:** das echte Fenster (WKWebView), der helle Modus.
 - [ ] Phasen 5–6
