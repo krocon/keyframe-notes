@@ -297,9 +297,7 @@ fn provider_of(
         return Ok(None);
     }
     // nothing is sent anywhere before the user confirmed what goes where
-    if !settings.ai.consent.contains(&kind)
-        || settings.ai.consent_version != settings::CONSENT_VERSION
-    {
+    if !settings.ai.confirmed(kind) {
         return Err(AppError::new(
             AppErrorCode::InvalidSettings,
             "The AI provider was not confirmed",
@@ -609,6 +607,7 @@ mod tests {
                 provider,
                 consent: if consent { vec![provider] } else { vec![] },
                 consent_version: settings::CONSENT_VERSION,
+                consent_images: true,
                 ..AiSettings::default()
             },
             ..Settings::default()
@@ -636,6 +635,15 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((ok.id(), ok.takes_images()), ("anthropic", true));
+        // review 005: confirmed while no pictures were sent – and now they would be
+        let mut text_only = with(AiProviderKind::Anthropic, true);
+        text_only.ai.consent_images = false;
+        assert_eq!(
+            p(&text_only, &keys, &none).err().unwrap().code,
+            AppErrorCode::InvalidSettings
+        );
+        text_only.ai.images = false;
+        assert!(p(&text_only, &keys, &none).unwrap().is_some());
         keys.delete(ANTHROPIC_ACCOUNT).unwrap();
         assert_eq!(
             p(&with(AiProviderKind::Anthropic, true), &keys, &none)

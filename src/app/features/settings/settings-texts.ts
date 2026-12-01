@@ -58,7 +58,7 @@ const EN = {
     transcript: 'the transcript of the video, with title and channel',
     numbers: 'the counted numbers (duration, words, slides)',
     images:
-      'the slides as pictures: every slide small (at most 120), and up to eight of them larger',
+      'the slides as pictures: every slide small (at most 100), and up to eight of them larger',
   },
   consentCli:
     'The Claude CLI runs on this computer without tools in an empty folder and sends text and pictures to its own provider.',

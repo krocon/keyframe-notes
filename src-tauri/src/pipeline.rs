@@ -38,6 +38,11 @@ pub const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
 /// `transcript.json` with the time of every word is larger than subtitles.
 pub const MAX_TRANSCRIPT_FILE: u64 = whisper::MAX_JSON_BYTES;
 const MAX_AI_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+/// A preview is a JPEG with an edge of [`THUMB_EDGE`] – some ten kilobytes. A file under its
+/// name that is larger than this is not one of ours, and it is not sent to anybody.
+const MAX_THUMB_BYTES: u64 = 512 * 1024;
+/// All previews of one review together (before base64).
+const MAX_REVIEW_BYTES: u64 = 16 * 1024 * 1024;
 /// The long edge of a preview picture (`slides/thumbs/`): what tables and grids show.
 pub const THUMB_EDGE: u32 = 480;
 const AI_IMAGE_EDGE: u32 = 1568;
@@ -318,7 +323,10 @@ pub fn valid_slide_file(name: &str) -> bool {
 
 /// `slides/slides.json` of a video folder; entries that do not look like ours are dropped.
 pub fn read_slides(dir: &Path) -> Result<Vec<SlideInfo>, AppError> {
-    let file = dir.join("slides").join("slides.json");
+    // a folder of ours inside a folder of ours – what lies behind a link is not read
+    let folder = dir.join("slides");
+    real_dir_or_absent(&folder).map_err(|e| io(&e, &folder))?;
+    let file = folder.join("slides.json");
     let Some(bytes) = read_text(&file, MAX_TEXT_FILE)? else {
         return Ok(Vec::new());
     };
@@ -1183,6 +1191,8 @@ impl Work<'_> {
             StageRecord::done(&now_iso())
                 .set("count", infos.len())
                 .set("frames", frames)
+                // names this detection: what is made from the slides remembers it
+                .set("id", new_marker())
                 .set("thumbs", true)
                 .set("params", params),
         ))
@@ -1339,6 +1349,9 @@ impl Work<'_> {
     ) -> Result<(Vec<String>, Vec<Vec<u8>>), AppError> {
         let ai = self.dir.join("ai");
         real_dir_or_absent(&ai).map_err(|e| io(&e, &ai))?;
+        // the pictures are read from a folder of ours – never from behind a link
+        let slides = self.dir.join("slides");
+        real_dir_or_absent(&slides).map_err(|e| io(&e, &slides))?;
         if let Ok(entries) = std::fs::read_dir(&ai) {
             for e in entries.filter_map(Result::ok) {
                 let name = e.file_name().to_string_lossy().into_owned();
@@ -1391,39 +1404,61 @@ impl Work<'_> {
         result
     }
 
-    /// Whether the text of an AI stage is there and still the one this run would ask for:
-    /// written by the same provider and model – or there is no provider now (switching the AI
-    /// off throws nothing away).
-    fn ai_text_kept(&self, id: StageId, file: &str) -> bool {
+    /// Whether the text of an AI stage is there: the stage is done and its file is a file.
+    fn ai_text_there(&self, id: StageId, file: &str) -> bool {
+        self.manifest.stage(id).state == StageState::Done && is_plain_file(&self.dir.join(file))
+    }
+
+    /// Whether what stage `id` has was made by the provider and the model of this run – or
+    /// there is no provider now (switching the AI off throws nothing away).
+    fn same_provider(&self, id: StageId) -> bool {
         let rec = self.manifest.stage(id);
-        rec.state == StageState::Done
-            && is_plain_file(&self.dir.join(file))
-            && self.env.provider.as_ref().is_none_or(|p| {
-                rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
-                    && rec.extra.get("model").and_then(Value::as_str)
-                        == Some(self.env.ai_model.as_str())
-            })
+        self.env.provider.as_ref().is_none_or(|p| {
+            rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
+                && rec.extra.get("model").and_then(Value::as_str)
+                    == Some(self.env.ai_model.as_str())
+        })
     }
 
-    /// The numbers of the slides that are sorted out – what a text made from the pictures of
-    /// the slides was made *without*. Sorting out (or taking back in) makes such a text old.
-    fn sorted_out(all: &[SlideInfo]) -> Value {
-        json!(
-            all.iter()
-                .filter(|s| s.excluded)
-                .map(|s| s.n)
-                .collect::<Vec<_>>()
-        )
+    /// Whether the text of an AI stage is there and still the one this run would ask for.
+    fn ai_text_kept(&self, id: StageId, file: &str) -> bool {
+        self.ai_text_there(id, file) && self.same_provider(id)
     }
 
-    /// Whether the text of `id` was made with the slides sorted out as they are now.
-    fn same_slides(&self, id: StageId, sorted_out: &Value) -> bool {
-        self.manifest
-            .stage(id)
-            .extra
-            .get("excluded")
-            .unwrap_or(&json!([]))
-            == sorted_out
+    /// The name of the detection the slides come from: a random mark of the stage `slides`
+    /// (its time for a folder written before there was one – a time alone can repeat).
+    fn slides_id(&self) -> Option<String> {
+        let rec = self.manifest.stage(StageId::Slides);
+        rec.extra
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| rec.at.clone())
+    }
+
+    /// What a text that is written from the pictures of the slides is made from now.
+    /// `shown`: the slides whose pictures would be sent – none when no picture can be.
+    fn pictures(&self, all: &[SlideInfo], shown: Option<&[SlideInfo]>) -> Pictures {
+        Pictures {
+            slides_id: self.slides_id(),
+            excluded: all.iter().filter(|s| s.excluded).map(|s| s.n).collect(),
+            shown: shown.map(|slides| slides.iter().map(|s| s.n).collect()),
+        }
+    }
+
+    /// Whether the text of `id` was made from what it would be made from `now`: the same
+    /// detection of the slides, the same slides sorted out, the same pictures shown. What a
+    /// record does not say (a folder of an older version) is not called old on a guess, and
+    /// neither are pictures that cannot be sent now.
+    fn same_pictures(&self, id: StageId, now: &Pictures) -> bool {
+        let extra = &self.manifest.stage(id).extra;
+        let same = |key: &str, now: Option<Value>| match (extra.get(key), now) {
+            (Some(then), Some(now)) => *then == now,
+            _ => true,
+        };
+        same("slidesId", now.slides_id.as_ref().map(|id| json!(id)))
+            && same("excluded", Some(json!(now.excluded)))
+            && same("shown", now.shown.as_ref().map(|shown| json!(shown)))
     }
 
     /// Why a stage that needs pictures cannot run, if it cannot.
@@ -1449,50 +1484,76 @@ impl Work<'_> {
     /// how the video is made. The answer is written into `slides.json` – nothing is sorted
     /// out by it.
     fn slide_review(&mut self) -> Result<StageResult, AppError> {
-        if let Some(reason) = self.no_pictures() {
-            return Self::skipped(reason);
-        }
-        let slides_at = self.manifest.stage(StageId::Slides).at.clone();
+        let slides_id = self.slides_id();
         let rec = self.manifest.stage(StageId::SlideReview);
-        // a review belongs to one detection of the slides
-        let same_slides = rec.extra.get("slidesAt").and_then(Value::as_str) == slides_at.as_deref();
-        let provider = self.env.provider.clone();
+        let blocked = self.no_pictures();
+        // a review belongs to one detection of the slides. One that is there stays when
+        // nobody could make it again: switching the AI or the pictures off throws nothing away
+        let of_these_slides = self.manifest.is_done(StageId::Slides)
+            && rec.extra.get("slidesId").and_then(Value::as_str) == slides_id.as_deref();
         if rec.state == StageState::Done
-            && same_slides
-            && provider.as_ref().is_none_or(|p| {
-                rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
-                    && rec.extra.get("model").and_then(Value::as_str)
-                        == Some(self.env.ai_model.as_str())
-            })
+            && of_these_slides
+            && (blocked.is_some() || self.same_provider(StageId::SlideReview))
         {
             return Ok(StageResult::Kept);
         }
+        if let Some(reason) = blocked {
+            return Self::skipped(reason);
+        }
+        // the answer is JSON for `slides.json` – nothing a user could paste into the window.
+        // Without a provider this stage waits for nobody, and nothing is read for it
+        let Some(provider) = self.env.provider.clone() else {
+            return Self::skipped("no_provider");
+        };
+        // both are folders of ours: what lies behind a link is not read – and never sent
         let folder = self.dir.join("slides");
+        let thumbs = folder.join("thumbs");
         real_dir_or_absent(&folder).map_err(|e| io(&e, &folder))?;
+        real_dir_or_absent(&thumbs).map_err(|e| io(&e, &thumbs))?;
         let mut all = read_slides(&self.dir)?;
         // what goes to the AI: the small picture of every slide that is not sorted out
-        let with_preview: Vec<&SlideInfo> = all
+        let size = |s: &SlideInfo| {
+            std::fs::symlink_metadata(thumbs.join(&s.file))
+                .ok()
+                .filter(|m| m.is_file() && m.len() <= MAX_THUMB_BYTES)
+                .map(|m| m.len())
+        };
+        let with_preview: Vec<(&SlideInfo, u64)> = all
             .iter()
-            .filter(|s| !s.excluded && is_plain_file(&folder.join("thumbs").join(&s.file)))
+            .filter(|s| !s.excluded)
+            .filter_map(|s| size(s).map(|bytes| (s, bytes)))
             .collect();
         if with_preview.is_empty() {
             return Self::skipped("no_slides");
         }
-        let chosen: Vec<&SlideInfo> = spread(with_preview.len(), request::MAX_REVIEW_IMAGES)
-            .into_iter()
-            .map(|i| with_preview[i])
-            .collect();
-        let numbers: Vec<usize> = chosen.iter().map(|s| s.n).collect();
+        let count = with_preview.len();
+        // as many as one request takes, spread over the video – fewer when they are large
+        let mut take = request::MAX_REVIEW_IMAGES;
+        let chosen = loop {
+            let chosen: Vec<&SlideInfo> = spread(count, take)
+                .into_iter()
+                .map(|i| with_preview[i].0)
+                .collect();
+            let bytes: u64 = spread(count, take)
+                .into_iter()
+                .map(|i| with_preview[i].1)
+                .sum();
+            if bytes <= MAX_REVIEW_BYTES || take <= 1 {
+                break chosen;
+            }
+            take = take * 3 / 4;
+        };
+        let mut numbers = Vec::with_capacity(chosen.len());
         let mut images = Vec::with_capacity(chosen.len());
         let mut names = Vec::with_capacity(chosen.len());
         for s in &chosen {
-            let file = folder.join("thumbs").join(&s.file);
-            let bytes = read_text(&file, MAX_AI_IMAGE_BYTES)?
+            let file = thumbs.join(&s.file);
+            let bytes = read_text(&file, MAX_THUMB_BYTES)?
                 .ok_or_else(|| failed(AppErrorCode::SlidesFailed, "A preview is missing", None))?;
+            numbers.push(s.n);
             images.push(bytes);
             names.push(format!("slides/thumbs/{}", s.file));
         }
-        let count = with_preview.len();
         let req = request::review_request(&numbers, images);
         let ai_dir = self.dir.join("ai");
         real_dir_or_absent(&ai_dir).map_err(|e| io(&e, &ai_dir))?;
@@ -1500,11 +1561,6 @@ impl Work<'_> {
             &ai_dir.join("slide-review.request.md"),
             request::request_markdown(&req, &names).as_bytes(),
         )?;
-        let Some(provider) = provider else {
-            return Ok(StageResult::Record(
-                StageRecord::with(StageState::NeedsAi, &now_iso(), None).set("provider", "off"),
-            ));
-        };
         let answer = provider.complete(&req, self.cancel)?;
         self.cancel.check()?;
         let reviewed = request::parse_review(&answer, &numbers)?;
@@ -1529,8 +1585,8 @@ impl Work<'_> {
             .set("judged", reviewed.len())
             .set("key", all.iter().filter(|s| s.key).count())
             .set("speakers", speakers);
-        if let Some(at) = slides_at {
-            record = record.set("slidesAt", at);
+        if let Some(id) = slides_id {
+            record = record.set("slidesId", id);
         }
         Ok(StageResult::Record(record))
     }
@@ -1545,12 +1601,28 @@ impl Work<'_> {
         {
             return Ok(StageResult::Kept);
         }
-        if let Some(reason) = self.no_pictures() {
+        // a text that is there stays when nobody could write it again (no slides, pictures
+        // off, a provider that takes none, no provider): nothing is thrown away by a setting
+        let there = self.ai_text_there(StageId::VisualStyle, FILE);
+        let blocked = self.no_pictures();
+        if there && (blocked.is_some() || self.env.provider.is_none()) {
+            return Ok(StageResult::Kept);
+        }
+        if let Some(reason) = blocked {
             return Self::skipped(reason);
         }
         let all = read_slides(&self.dir)?;
-        let sorted_out = Self::sorted_out(&all);
-        let same = self.same_slides(StageId::VisualStyle, &sorted_out);
+        let slides = included(all.clone());
+        let chosen = picture_slides(&slides, request::MAX_IMAGES);
+        if chosen.is_empty() {
+            return if there {
+                Ok(StageResult::Kept)
+            } else {
+                Self::skipped("no_slides")
+            };
+        }
+        let now = self.pictures(&all, Some(&chosen));
+        let same = self.same_pictures(StageId::VisualStyle, &now);
         if same && self.ai_text_kept(StageId::VisualStyle, FILE) {
             return Ok(StageResult::Kept);
         }
@@ -1562,11 +1634,6 @@ impl Work<'_> {
             && is_plain_file(&request_file)
         {
             return Ok(StageResult::Kept);
-        }
-        let slides = included(all);
-        let chosen = picture_slides(&slides, request::MAX_IMAGES);
-        if chosen.is_empty() {
-            return Self::skipped("no_slides");
         }
         let transcript = self.transcript_if_done()?;
         let numbers = numbers_of(&self.manifest, transcript.as_ref(), &slides);
@@ -1582,11 +1649,9 @@ impl Work<'_> {
             request::request_markdown(&req, &names).as_bytes(),
         )?;
         let Some(provider) = self.env.provider.clone() else {
-            return Ok(StageResult::Record(
-                StageRecord::with(StageState::NeedsAi, &now_iso(), None)
-                    .set("provider", "off")
-                    .set("excluded", sorted_out),
-            ));
+            return Ok(StageResult::Record(now.on(
+                StageRecord::with(StageState::NeedsAi, &now_iso(), None).set("provider", "off"),
+            )));
         };
         let answer = provider.complete(&req, self.cancel)?;
         self.cancel.check()?;
@@ -1603,12 +1668,11 @@ impl Work<'_> {
             request::from_first_style_section(&answer, lang).as_bytes(),
         )?;
         Ok(StageResult::Record(
-            StageRecord::done(&now_iso())
+            now.on(StageRecord::done(&now_iso())
                 .set("provider", provider.id())
                 .set("model", self.env.ai_model.clone())
                 .set("language", if lang == OutLang::De { "de" } else { "en" })
-                .set("images", names.len())
-                .set("excluded", sorted_out),
+                .set("images", names.len())),
         ))
     }
 
@@ -1638,8 +1702,7 @@ impl Work<'_> {
         } else {
             Vec::new()
         };
-        let sorted_out = Self::sorted_out(&all);
-        let slides = included(all);
+        let slides = included(all.clone());
         let numbers = numbers_of(&self.manifest, Some(&transcript), &slides);
         let lang = request::out_lang(
             self.env.ai_language,
@@ -1647,10 +1710,36 @@ impl Work<'_> {
         );
         let provider = self.env.provider.clone();
         let provider_id = provider.as_ref().map_or("off", |p| p.id());
-        // the remake prompt counts the slides and is written from their pictures: one that was
-        // made before slides were sorted out (or taken back in) is old (review 004 #2)
-        if self.ai_text_kept(id, answer_file) && (!remake || self.same_slides(id, &sorted_out)) {
-            return Ok(StageResult::Kept);
+        let with_images = remake
+            && self.env.ai_images
+            && !slides.is_empty()
+            && provider.as_ref().is_some_and(|p| p.takes_images());
+        // the key slides of the review, else slides spread over the video
+        let chosen = if with_images {
+            picture_slides(&slides, request::MAX_IMAGES)
+        } else {
+            Vec::new()
+        };
+        let now = self.pictures(&all, with_images.then_some(&chosen[..]));
+        if self.ai_text_kept(id, answer_file) {
+            // the remake prompt counts the slides and is written from their pictures: one that
+            // was made from other slides or other pictures is old (reviews 004 #2, 005 #4) –
+            // but only somebody who can show the pictures again writes over one that was made
+            // from pictures (review 005 #1)
+            let made_from_pictures = self
+                .manifest
+                .stage(id)
+                .extra
+                .get("images")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0);
+            if !remake
+                || provider.is_none()
+                || (made_from_pictures && !with_images)
+                || self.same_pictures(id, &now)
+            {
+                return Ok(StageResult::Kept);
+            }
         }
         let ai_dir = self.dir.join("ai");
         real_dir_or_absent(&ai_dir).map_err(|e| io(&e, &ai_dir))?;
@@ -1661,13 +1750,8 @@ impl Work<'_> {
         };
         let lines = transcript.timed_lines();
         let marker = new_marker();
-        let with_images = remake
-            && self.env.ai_images
-            && !slides.is_empty()
-            && provider.as_ref().is_some_and(|p| p.takes_images());
         let (image_names, images) = if with_images {
-            // the key slides of the review, else slides spread over the video
-            self.ai_images(&picture_slides(&slides, request::MAX_IMAGES), "slide")?
+            self.ai_images(&chosen, "slide")?
         } else {
             (Vec::new(), Vec::new())
         };
@@ -1721,14 +1805,39 @@ impl Work<'_> {
             answer
         };
         write(&self.dir.join(answer_file), text.as_bytes())?;
-        Ok(StageResult::Record(
-            StageRecord::done(&now_iso())
-                .set("provider", provider_id)
-                .set("model", self.env.ai_model.clone())
-                .set("language", if lang == OutLang::De { "de" } else { "en" })
-                .set("images", image_names.len())
-                .set("excluded", sorted_out),
-        ))
+        let record = StageRecord::done(&now_iso())
+            .set("provider", provider_id)
+            .set("model", self.env.ai_model.clone())
+            .set("language", if lang == OutLang::De { "de" } else { "en" })
+            .set("images", image_names.len());
+        // only the remake prompt is made from the slides
+        Ok(StageResult::Record(if remake {
+            now.on(record)
+        } else {
+            record
+        }))
+    }
+}
+
+/// What a text written from the pictures of the slides was made from – kept in the record of
+/// its stage, so that a later run can tell whether the text is old.
+struct Pictures {
+    /// Which detection of the slides ([`Work::slides_id`]).
+    slides_id: Option<String>,
+    /// The numbers of the slides that are sorted out.
+    excluded: Vec<usize>,
+    /// The numbers of the slides whose pictures are shown; none when no picture can be sent.
+    shown: Option<Vec<usize>>,
+}
+
+impl Pictures {
+    fn on(&self, mut record: StageRecord) -> StageRecord {
+        if let Some(id) = &self.slides_id {
+            record = record.set("slidesId", id.clone());
+        }
+        record
+            .set("excluded", json!(self.excluded))
+            .set("shown", json!(self.shown.clone().unwrap_or_default()))
     }
 }
 

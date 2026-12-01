@@ -268,8 +268,9 @@ The marker is: {marker}\n\n{}",
     })
 }
 
-/// Slides looked at in one review; with more, they are spread evenly (and the manifest says so).
-pub const MAX_REVIEW_IMAGES: usize = 120;
+/// Slides looked at in one review; with more, they are spread evenly (and the manifest says
+/// so). 100 pictures is what one request to the API takes.
+pub const MAX_REVIEW_IMAGES: usize = 100;
 /// At most this many slides are key slides.
 pub const MAX_KEY: usize = 12;
 pub const MAX_REVIEW_ANSWER: usize = 64 * 1024;
@@ -336,8 +337,9 @@ struct ReviewAnswer {
 
 /// Reads the answer of the review – strictly: one JSON object (a code fence around it is
 /// taken off), every number one of those that were sent and named once, every kind one we
-/// know. A slide the answer leaves out stays unjudged; of more than [`MAX_KEY`] key slides
-/// the first ones count. Anything else is an error – nothing is repaired.
+/// know. A slide the answer leaves out stays unjudged – but an answer that judges fewer than
+/// half of the slides is no review (it would be kept as one). Of more than [`MAX_KEY`] key
+/// slides the first ones count. Anything else is an error – nothing is repaired.
 pub fn parse_review(answer: &str, sent: &[usize]) -> Result<Vec<Reviewed>, AppError> {
     let bad = |what: &str| {
         AppError::new(
@@ -378,6 +380,9 @@ pub fn parse_review(answer: &str, sent: &[usize]) -> Result<Vec<Reviewed>, AppEr
             key,
         });
     }
+    if out.len() * 2 < sent.len() {
+        return Err(bad("judges too few of the slides"));
+    }
     Ok(out)
 }
 
@@ -409,6 +414,9 @@ pub fn style_request(
     images: Vec<Vec<u8>>,
     lang: OutLang,
 ) -> AiRequest {
+    let images: Vec<Vec<u8>> = images.into_iter().take(MAX_IMAGES).collect();
+    // a label for every picture that is sent, and no other
+    let numbers = &numbers[..numbers.len().min(images.len())];
     let h = style_headings(lang);
     let text = format!(
         "These {count} pictures are slides of one video, in their order. Describe its VISUAL STYLE, so that a designer who has never seen the video can make the pages of a NEW video on another topic look the same way. Write in {language}.\n\n\
@@ -436,16 +444,21 @@ Counted facts about the video:\n{}",
         ),
         text,
         image_labels: slide_labels(numbers),
-        images: images.into_iter().take(MAX_IMAGES).collect(),
+        images,
         max_tokens: MAX_TOKENS,
     }
 }
 
-/// Whether the answer has every heading of `visual-style.md`.
+/// Whether `headings` stand in `answer` as lines of their own, in this order.
+fn in_order(answer: &str, headings: &[&str]) -> bool {
+    let mut lines = answer.lines().map(str::trim);
+    // `any` goes on where the heading before was found
+    headings.iter().all(|heading| lines.any(|l| l == *heading))
+}
+
+/// Whether the answer has every heading of `visual-style.md`, in the order asked for.
 pub fn has_style_sections(answer: &str, lang: OutLang) -> bool {
-    style_headings(lang)
-        .iter()
-        .all(|heading| answer.lines().any(|l| l.trim() == *heading))
+    in_order(answer, &style_headings(lang))
 }
 
 /// The answer from its first heading on.
@@ -513,9 +526,7 @@ pub fn copies_original(transcript_text: &str, answer: &str) -> bool {
 pub fn has_sections(answer: &str, lang: OutLang, with_visual: bool) -> bool {
     let h = analysis_headings(lang);
     let needed = if with_visual { &h[..] } else { &h[..2] };
-    needed
-        .iter()
-        .all(|heading| answer.lines().any(|l| l.trim() == *heading))
+    in_order(answer, needed)
 }
 
 /// The answer from its first section on – what a model wrote in front of it is dropped.
@@ -792,6 +803,14 @@ mod tests {
             OutLang::De,
             false
         ));
+        assert!(
+            !has_sections(
+                "## 4. Sprache und Ton\n\ny\n\n## 3. Dramaturgie\n\nx\n",
+                OutLang::De,
+                false
+            ),
+            "review 005: in the order asked for"
+        );
         assert_eq!(
             from_first_section("Gern, hier ist es:\n\n## 3. Dramaturgie\nx", OutLang::De),
             "## 3. Dramaturgie\nx"
@@ -871,7 +890,28 @@ mod tests {
                 .len(),
             3
         );
-        assert!(parse_review(r#"{"slides":[]}"#, &sent).unwrap().is_empty());
+        // review 005: an answer that judges next to nothing is no review – it would be final
+        for lazy in [r#"{"slides":[]}"#, r#"{"slides":[{"n":1,"kind":"slide"}]}"#] {
+            let e = parse_review(lazy, &sent).unwrap_err();
+            assert_eq!(
+                (e.code, e.message.as_str()),
+                (
+                    AppErrorCode::AiFailed,
+                    "The answer of the slide review judges too few of the slides"
+                ),
+                "{lazy}"
+            );
+        }
+        // half of them is enough: a slide the answer leaves out stays unjudged
+        assert_eq!(
+            parse_review(
+                r#"{"slides":[{"n":1,"kind":"slide"},{"n":5,"kind":"other"}]}"#,
+                &sent
+            )
+            .unwrap()
+            .len(),
+            2
+        );
         for bad in [
             "",
             "Here is the JSON: {\"slides\":[]}",
@@ -917,10 +957,20 @@ mod tests {
         // more pictures than a request takes are not sent
         let many = style_request(&n, &[1; 20], vec![vec![0]; 20], OutLang::En);
         assert_eq!(many.images.len(), MAX_IMAGES);
+        assert_eq!(
+            many.image_labels.len(),
+            MAX_IMAGES,
+            "review 005: a label for every picture that is sent, and no other"
+        );
+        assert!(many.text.contains("These 8 pictures"));
         let answer = "Gern!\n\n## Seitentypen\n\nx\n\n## Aufbau einer Seite\n\nx\n\n## Farben und Typografie\n\nx\n\n## Bilder und Grafiken\n\nx\n\n## Rhythmus\n\nx\n";
         assert!(has_style_sections(answer, OutLang::De));
         assert!(!has_style_sections(answer, OutLang::En));
         assert!(!has_style_sections("## Seitentypen\n\nx\n", OutLang::De));
+        // review 005: the headings in another order are not what was asked for – cutting at
+        // the first heading would drop what stands before it
+        let mixed = "## Rhythmus\n\nx\n\n## Seitentypen\n\nx\n\n## Aufbau einer Seite\n\nx\n\n## Farben und Typografie\n\nx\n\n## Bilder und Grafiken\n\nx\n";
+        assert!(!has_style_sections(mixed, OutLang::De));
         assert!(from_first_style_section(answer, OutLang::De).starts_with("## Seitentypen\n"));
     }
 }

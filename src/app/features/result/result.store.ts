@@ -85,6 +85,11 @@ export class ResultStore {
   /** One draft per text: opening a second editor never throws the first one away. */
   private readonly _drafts = signal<Readonly<Partial<Record<EditableKind, Draft>>>>({});
   private readonly _saving = signal(false);
+  private readonly _sortedOutSpeakers = signal<{
+    readonly dir: string;
+    readonly name: string;
+    readonly numbers: readonly number[];
+  } | null>(null);
   private readonly _actionError = signal<string | null>(null);
 
   readonly tab = this._tab.asReadonly();
@@ -111,6 +116,19 @@ export class ResultStore {
   readonly speakers = computed(() =>
     (this._result()?.slides ?? []).filter((s) => s.kind === 'speaker' && !s.excluded),
   );
+  /**
+   * The speaker pictures that were sorted out all at once and are still sorted out: one
+   * click takes them back in. An AI named them – what it says is never the last word.
+   */
+  readonly speakersUndo = computed(() => {
+    const done = this._sortedOutSpeakers();
+    const source = this.source();
+    if (!done || done.dir !== source?.dir || done.name !== source.name) {
+      return [];
+    }
+    const slides = this._result()?.slides ?? [];
+    return done.numbers.filter((n) => slides.some((s) => s.n === n && s.excluded));
+  });
   /** The notes were edited by hand: they no longer follow the slides. */
   readonly notesEdited = computed(() => this._result()?.edited.includes('notes') ?? false);
   /** The text of the tab in use was saved by hand. */
@@ -234,8 +252,29 @@ export class ResultStore {
   /** Sorts out every picture an AI called a speaker picture – on the button, never by itself. */
   async excludeSpeakers(): Promise<void> {
     const numbers = this.speakers().map((s) => s.n);
-    if (numbers.length > 0) {
-      await this.change((dir, name) => this.api.setSlidesExcluded(dir, name, numbers, true));
+    const source = this.source();
+    if (numbers.length === 0 || !source) {
+      return;
+    }
+    const done = await this.change((dir, name) =>
+      this.api.setSlidesExcluded(dir, name, numbers, true),
+    );
+    if (done) {
+      this._sortedOutSpeakers.set({ dir: source.dir, name: source.name, numbers });
+    }
+  }
+
+  /** Takes the speaker pictures back in that {@link excludeSpeakers} sorted out. */
+  async takeSpeakersBack(): Promise<void> {
+    const numbers = this.speakersUndo();
+    if (numbers.length === 0) {
+      return;
+    }
+    const done = await this.change((dir, name) =>
+      this.api.setSlidesExcluded(dir, name, numbers, false),
+    );
+    if (done) {
+      this._sortedOutSpeakers.set(null);
     }
   }
 

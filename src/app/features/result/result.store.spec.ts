@@ -443,6 +443,19 @@ describe('ResultStore', () => {
     // nothing left to sort out: nobody is asked
     await store.excludeSpeakers();
     expect(api.excludedCalls).toHaveLength(1);
+    // review 005: an AI named them – one click takes all of them back in
+    expect(store.speakersUndo()).toEqual([2]);
+    await store.takeSpeakersBack();
+    expect(api.excludedCalls[1]).toEqual({ numbers: [2], excluded: false });
+    expect(store.speakersUndo()).toEqual([]);
+    expect(store.speakers().map((s) => s.n)).toEqual([2]);
+    // one that the user takes back in alone is not offered again
+    await store.excludeSpeakers();
+    expect(store.speakersUndo()).toEqual([2]);
+    await store.toggleSlide(store.keptSlides()[0]);
+    expect(store.speakersUndo()).toEqual([2]);
+    await store.toggleSlide({ ...slides[1], excluded: true });
+    expect(store.speakersUndo()).toEqual([]);
   });
 
   it('shows the visual style as a text of its own – or the request for it', async () => {

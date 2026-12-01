@@ -58,7 +58,7 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTexts> = {
   consentItems: {
     transcript: 'den Sprechtext des Videos, mit Titel und Kanal',
     numbers: 'die gezählten Kennzahlen (Dauer, Wörter, Slides)',
-    images: 'die Slides als Bilder: jeden Slide klein (höchstens 120) und bis zu acht davon größer',
+    images: 'die Slides als Bilder: jeden Slide klein (höchstens 100) und bis zu acht davon größer',
   },
   consentCli:
     'Die Claude-CLI läuft auf diesem Rechner ohne Werkzeuge in einem leeren Ordner und schickt Text und Bilder an ihren eigenen Anbieter.',

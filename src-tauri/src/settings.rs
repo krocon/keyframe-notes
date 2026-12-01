@@ -109,6 +109,21 @@ pub struct AiSettings {
     pub consent: Vec<AiProviderKind>,
     /// The version of that text the user confirmed ([`CONSENT_VERSION`]).
     pub consent_version: u32,
+    /// Whether that text said that slides are sent as pictures (`images` was on).
+    pub consent_images: bool,
+}
+
+impl AiSettings {
+    /// Whether the user confirmed what is sent to `provider` today: the text of today, and
+    /// with the pictures if pictures are sent.
+    pub fn confirmed(&self, provider: AiProviderKind) -> bool {
+        self.consent.contains(&provider) && self.consent_covers()
+    }
+
+    /// Whether the consent that is stored is one to what would be sent now.
+    fn consent_covers(&self) -> bool {
+        self.consent_version == CONSENT_VERSION && (!self.images || self.consent_images)
+    }
 }
 
 impl Default for AiSettings {
@@ -121,6 +136,7 @@ impl Default for AiSettings {
             fallbacks: true,
             consent: Vec::new(),
             consent_version: 0,
+            consent_images: false,
         }
     }
 }
@@ -186,9 +202,11 @@ impl Settings {
         if !valid_model(&self.ai.model) {
             self.ai.model = DEFAULT_MODEL.to_string();
         }
-        // a consent to an older text is none: the user is asked again
-        if self.ai.consent_version != CONSENT_VERSION {
+        // a consent to an older text is none, and one to "text only" is none once pictures
+        // are sent: the user is asked again
+        if !self.ai.consent_covers() {
             self.ai.consent.clear();
+            self.ai.consent_images = false;
         }
         let mut consent = Vec::new();
         for p in std::mem::take(&mut self.ai.consent) {
@@ -348,6 +366,7 @@ mod tests {
         s.target.dir = "/Users/ü/ideen".into();
         s.ai.provider = AiProviderKind::ClaudeCli;
         s.ai.consent = vec![AiProviderKind::ClaudeCli];
+        s.ai.consent_images = true;
         s.tools.ffmpeg_path = "  /opt/ffmpeg  ".into();
         let saved = save(d.path(), &s).unwrap();
         assert_eq!(saved.tools.ffmpeg_path, "/opt/ffmpeg");
@@ -373,7 +392,7 @@ mod tests {
                 "tools":"oops",
                 "download":{"maxHeight":999},
                 "slides":{"changeThreshold":500,"max":0},
-                "ai":{"provider":"anthropic","model":"../../etc","consent":["off","anthropic","anthropic"],"consentVersion":2},
+                "ai":{"provider":"anthropic","model":"../../etc","consent":["off","anthropic","anthropic"],"consentVersion":2,"consentImages":true},
                 "ui":{"language":"klingon"},
                 "future":{}}}"#,
         )
@@ -458,6 +477,7 @@ mod tests {
         let mut s = f.settings;
         s.ai.consent = vec![AiProviderKind::ClaudeCli];
         s.ai.consent_version = CONSENT_VERSION;
+        s.ai.consent_images = true;
         let saved = save(d.path(), &s).unwrap();
         assert_eq!(saved.ai.consent, [AiProviderKind::ClaudeCli]);
         assert_eq!(
@@ -467,6 +487,38 @@ mod tests {
         // a window that sends a consent without the version it is for gets none
         s.ai.consent_version = 1;
         assert!(save(d.path(), &s).unwrap().ai.consent.is_empty());
+    }
+
+    /// Review 005: a yes to "the transcript" is no yes to "the transcript and the slides".
+    #[test]
+    fn a_consent_without_pictures_does_not_cover_pictures() {
+        let d = tempdir().unwrap();
+        let cli = AiProviderKind::ClaudeCli;
+        let mut s = Settings::default();
+        s.ai.provider = cli;
+        s.ai.images = false;
+        s.ai.consent = vec![cli];
+        s.ai.consent_version = CONSENT_VERSION;
+        let saved = save(d.path(), &s).unwrap();
+        assert!(saved.ai.confirmed(cli), "nothing but text is sent");
+        // the pictures are switched on later: the dialog never said so
+        let mut on = saved.clone();
+        on.ai.images = true;
+        assert!(!on.ai.confirmed(cli));
+        let saved = save(d.path(), &on).unwrap();
+        assert!(saved.ai.consent.is_empty(), "the user is asked again");
+        assert!(!load(d.path()).settings.ai.confirmed(cli));
+        // confirmed with pictures: switching them off and on again asks nobody
+        let mut with = saved;
+        with.ai.consent = vec![cli];
+        with.ai.consent_images = true;
+        let mut off = save(d.path(), &with).unwrap();
+        assert!(off.ai.confirmed(cli));
+        off.ai.images = false;
+        let mut back = save(d.path(), &off).unwrap();
+        assert!(back.ai.confirmed(cli));
+        back.ai.images = true;
+        assert!(save(d.path(), &back).unwrap().ai.confirmed(cli));
     }
 
     #[test]

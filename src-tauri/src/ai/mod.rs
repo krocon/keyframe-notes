@@ -78,13 +78,16 @@ pub struct FixedProvider {
 /// A visual style with the headings that are asked for (German).
 pub const FIXED_STYLE: &str = "## Seitentypen\n\nRuhige Seiten.\n\n## Aufbau einer Seite\n\nVon oben nach unten.\n\n## Farben und Typografie\n\nDunkel, eine Akzentfarbe.\n\n## Bilder und Grafiken\n\nKaum.\n\n## Rhythmus\n\nAlle zehn Sekunden eine neue Seite.\n";
 
+/// Stands for a review that calls every slide it was sent a page (and none a key slide).
+pub const FIXED_REVIEW: &str = "<every slide is a page>";
+
 impl FixedProvider {
     pub fn new(answers: Vec<Result<String, AppError>>) -> Self {
         FixedProvider {
             answers: std::sync::Mutex::new(answers),
             asked: std::sync::Mutex::new(Vec::new()),
-            // nothing judged: valid for every set of slides
-            review: std::sync::Mutex::new(Ok("{\"slides\":[]}".to_string())),
+            // every slide a page: valid for every set of slides
+            review: std::sync::Mutex::new(Ok(FIXED_REVIEW.to_string())),
             style: std::sync::Mutex::new(Ok(FIXED_STYLE.to_string())),
             asked_pictures: std::sync::Mutex::new(Vec::new()),
             images: true,
@@ -109,7 +112,17 @@ impl AiProvider for FixedProvider {
         };
         if let Some(answer) = fixed {
             self.asked_pictures.lock().unwrap().push(request.clone());
-            return answer.lock().unwrap().clone();
+            let answer = answer.lock().unwrap().clone();
+            if answer.as_deref() == Ok(FIXED_REVIEW) {
+                let slides: Vec<String> = request
+                    .image_labels
+                    .iter()
+                    .filter_map(|l| l.strip_prefix("Slide "))
+                    .map(|n| format!("{{\"n\":{n},\"kind\":\"slide\"}}"))
+                    .collect();
+                return Ok(format!("{{\"slides\":[{}]}}", slides.join(",")));
+            }
+            return answer;
         }
         self.asked.lock().unwrap().push(request.clone());
         let mut answers = self.answers.lock().unwrap();

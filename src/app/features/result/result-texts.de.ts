@@ -32,6 +32,8 @@ export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
   speaker: 'Sprecher',
   excludeSpeakers: (n: number) =>
     n === 1 ? 'Das Sprecherbild aussortieren' : `Die ${n} Sprecherbilder aussortieren`,
+  takeSpeakersBack: (n: number) =>
+    n === 1 ? 'Das Sprecherbild wieder aufnehmen' : `Die ${n} Sprecherbilder wieder aufnehmen`,
   exclude: 'Aussortieren',
   include: 'Wieder aufnehmen',
   notesEdited: 'Die Mitschrift wurde von Hand bearbeitet und folgt den Slides nicht mehr.',
@@ -74,6 +76,7 @@ export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
     no_slides: 'Es gibt keine Slides.',
     images_off: 'Das Mitschicken der Slides als Bilder ist in den Einstellungen abgeschaltet.',
     no_images: 'Dieser KI-Anbieter nimmt keine Bilder an.',
+    no_provider: 'Es ist kein KI-Anbieter eingestellt.',
     no_probe: 'Das Video konnte nicht nachgesehen werden.',
   },
 };

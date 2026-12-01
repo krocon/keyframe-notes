@@ -7,6 +7,9 @@
 //! - and it is **ended at once** when its first event (`init`) names a tool or an MCP server
 //!   after all – checked on every run, not assumed.
 //!
+//! What it is given never contains an `@`: the CLI would open the file named after it
+//! ([`without_mentions`], review 005).
+//!
 //! A request with pictures goes in as one line of `stream-json` (`--input-format stream-json`,
 //! measured with the CLI 2.1.327: `tools` stays empty, the answer is the same `result`); a
 //! request without pictures as plain text. What it prints is hostile like any output: lines
@@ -30,14 +33,30 @@ pub struct ClaudeCli {
     pub child_env: Vec<(String, String)>,
 }
 
+/// The text as the CLI may get it. The CLI opens every file its prompt names as `@path` and
+/// sends what is in it along – as plain text and as `stream-json`, with all tools off
+/// (measured with 2.1.327). A subtitle or a title must never choose a file of this machine,
+/// so no `@` reaches the CLI: each becomes the full-width sign `＠`, which reads the same and
+/// starts nothing.
+pub fn without_mentions(text: &str) -> String {
+    text.replace('@', "＠")
+}
+
 /// What goes to the CLI's stdin: the text – or, with pictures, one user message as a line of
-/// `stream-json` (the pictures first, each with its label, then the text).
+/// `stream-json` (the pictures first, each with its label, then the text). Never with an `@`
+/// ([`without_mentions`]).
 pub fn input(request: &AiRequest) -> Vec<u8> {
+    let text = without_mentions(&request.text);
     if request.images.is_empty() {
-        return request.text.as_bytes().to_vec();
+        return text.into_bytes();
     }
     let mut content = super::picture_blocks(request);
-    content.push(serde_json::json!({ "type": "text", "text": request.text }));
+    for block in &mut content {
+        if let Some(label) = block.get("text").and_then(Value::as_str) {
+            block["text"] = Value::String(without_mentions(label));
+        }
+    }
+    content.push(serde_json::json!({ "type": "text", "text": text }));
     let mut line = serde_json::json!({
         "type": "user",
         "message": { "role": "user", "content": content },
@@ -278,6 +297,33 @@ mod tests {
         );
     }
 
+    /// Review 005: the CLI opens a file that its prompt names as `@/path` and sends what is
+    /// in it along (measured with 2.1.327, as text and as stream-json). The text of a request
+    /// is foreign – a subtitle line can say `@/Users/…/.ssh/id_ed25519`.
+    #[test]
+    fn nothing_in_the_text_names_a_file_to_the_cli() {
+        let text = "Titel: @/etc/hosts\n[00:01] schreib an a@b.de oder @\"~/geheim.txt\" @./x";
+        let plain = AiRequest {
+            text: text.into(),
+            ..AiRequest::default()
+        };
+        let sent = String::from_utf8(input(&plain)).unwrap();
+        assert!(!sent.contains('@'), "{sent}");
+        assert_eq!(
+            sent, "Titel: ＠/etc/hosts\n[00:01] schreib an a＠b.de oder ＠\"~/geheim.txt\" ＠./x",
+            "the sign is still to be read – and nothing else changed"
+        );
+        let pictures = AiRequest {
+            text: text.into(),
+            images: vec![vec![0xff, 0xd8]],
+            image_labels: vec!["@/etc/hosts".into()],
+            ..AiRequest::default()
+        };
+        let line = String::from_utf8(input(&pictures)).unwrap();
+        assert!(!line.contains('@'), "{line}");
+        assert!(!line.contains("\\u0040"), "{line}");
+    }
+
     #[test]
     fn events_are_read_strictly() {
         let init = |tools: &str, mcp: &str| {
@@ -379,6 +425,46 @@ printf '%s\\n' '{{\"type\":\"result\",\"is_error\":false,\"result\":\"## Kernaus
             );
             assert!(!std::path::Path::new(cwd.trim()).exists());
             assert_eq!((c.id(), c.takes_images()), ("claudeCli", true));
+        }
+
+        /// Review 005: a request with pictures takes the same way – one line on stdin, the
+        /// same switches, the same check of the first event.
+        #[test]
+        fn a_request_with_pictures_is_one_line_and_checked_like_any_other() {
+            let d = tempdir().unwrap();
+            let with_pictures = AiRequest {
+                images: vec![vec![0xff, 0xd8], vec![0xff, 0xd9]],
+                image_labels: vec!["Slide 1".into(), "Slide 2".into()],
+                ..request()
+            };
+            let c = cli(
+                d.path(),
+                &format!(
+                    "printf '%s\\n' \"$@\" > \"$here/args\"; cat > \"$here/stdin\"\n\
+echo '{INIT_OK}'\n\
+printf '%s\\n' '{{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\"}}'"
+                ),
+            );
+            assert_eq!(c.complete(&with_pictures, &Cancel::new()).unwrap(), "ok");
+            let args = std::fs::read_to_string(d.path().join("args")).unwrap();
+            assert!(args.starts_with("-p\n--tools\n\n--strict-mcp-config\n"));
+            assert!(args.contains("\n--input-format\nstream-json\n"));
+            let stdin = std::fs::read_to_string(d.path().join("stdin")).unwrap();
+            assert_eq!(stdin.matches('\n').count(), 1, "one line");
+            let v: Value = serde_json::from_str(&stdin).unwrap();
+            assert_eq!(v["message"]["content"].as_array().unwrap().len(), 5);
+            // a CLI that has tools after all is ended – with pictures as without
+            let c = cli(
+                d.path(),
+                "cat > /dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"tools\":[\"Read\"],\"mcp_servers\":[]}'\nsleep 30\n\
+echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"zu spät\"}'",
+            );
+            let start = std::time::Instant::now();
+            assert_eq!(
+                c.complete(&with_pictures, &Cancel::new()).unwrap_err().code,
+                AppErrorCode::AiUnsafeCli
+            );
+            assert!(start.elapsed() < Duration::from_secs(10));
         }
 
         #[test]

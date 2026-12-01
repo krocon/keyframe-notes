@@ -111,6 +111,17 @@ import { SlideTable } from './slide-table';
                   {{ t.excludeSpeakers(speakers) }}
                 </button>
               }
+              @if (store.speakersUndo().length; as back) {
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="store.locked() || store.saving()"
+                  (click)="store.takeSpeakersBack()"
+                >
+                  <i class="fa fa-undo" aria-hidden="true"></i>
+                  {{ t.takeSpeakersBack(back) }}
+                </button>
+              }
               @if (store.slidesView() === 'grid') {
                 <button
                   type="button"

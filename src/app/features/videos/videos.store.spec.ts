@@ -249,6 +249,35 @@ describe('VideosStore', () => {
     expect(jobs.started).toHaveLength(2);
   });
 
+  it('asks again when pictures are sent that the consent did not cover', async () => {
+    await oneGoodRow();
+    const s = TestBed.inject(SettingsStore);
+    await s.save({
+      ...s.settings(),
+      ai: { ...s.settings().ai, provider: 'claudeCli', images: false },
+    });
+    await store.start();
+    await store.answerConsent(true);
+    expect(s.settings().ai).toMatchObject({ consent: ['claudeCli'], consentImages: false });
+    expect(jobs.started).toHaveLength(1);
+    jobs.emit({ type: 'done', state: 'done' });
+    // the slides go along as pictures from now on: the dialog never said so
+    await s.save({ ...s.settings(), ai: { ...s.settings().ai, images: true } });
+    await store.start();
+    expect(store.consentFor()).toBe('claudeCli');
+    expect(jobs.started).toHaveLength(1);
+    await store.answerConsent(true);
+    expect(s.settings().ai).toMatchObject({ consent: ['claudeCli'], consentImages: true });
+    expect(jobs.started).toHaveLength(2);
+    jobs.emit({ type: 'done', state: 'done' });
+    // off and on again: what was confirmed with pictures stays confirmed
+    await s.save({ ...s.settings(), ai: { ...s.settings().ai, images: false } });
+    await s.save({ ...s.settings(), ai: { ...s.settings().ai, images: true } });
+    await store.start();
+    expect(store.consentFor()).toBeNull();
+    expect(jobs.started).toHaveLength(3);
+  });
+
   it('proposes names from the titles for rows without a name', async () => {
     const id = store.rows()[0].id;
     store.setUrl(id, 'https://a.example');

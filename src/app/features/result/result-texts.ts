@@ -31,6 +31,8 @@ const EN = {
   keySlide: 'key slide',
   speaker: 'speaker',
   excludeSpeakers: (n: number) => `Sort out the ${n} speaker ${n === 1 ? 'picture' : 'pictures'}`,
+  takeSpeakersBack: (n: number) =>
+    `Take the ${n} speaker ${n === 1 ? 'picture' : 'pictures'} back in`,
   exclude: 'Sort out',
   include: 'Take back in',
   notesEdited: 'The notes were edited by hand and no longer follow the slides.',
@@ -73,6 +75,7 @@ const EN = {
     no_slides: 'There are no slides.',
     images_off: 'Sending slides as pictures is switched off in the settings.',
     no_images: 'This AI provider takes no pictures.',
+    no_provider: 'No AI provider is set.',
     no_probe: 'The video could not be looked up.',
   },
 };

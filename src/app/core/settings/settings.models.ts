@@ -18,6 +18,14 @@ export const MODELS = [
  */
 export const CONSENT_VERSION = 2;
 
+/**
+ * Rust `AiSettings::consent_covers`: whether the consent that is stored is one to what would
+ * be sent now – today's text, and with the pictures if pictures are sent. Keep in sync.
+ */
+export function consentCovers(ai: Settings['ai']): boolean {
+  return ai.consentVersion === CONSENT_VERSION && (!ai.images || ai.consentImages);
+}
+
 /** Rust `slides::SlideParams`. */
 export interface SlideSettings {
   readonly changeThreshold: number;
@@ -49,6 +57,8 @@ export interface Settings {
     readonly consent: readonly AiProviderKind[];
     /** The version of "what is sent where" that was confirmed ({@link CONSENT_VERSION}). */
     readonly consentVersion: number;
+    /** Whether that text said that slides are sent as pictures (`images` was on). */
+    readonly consentImages: boolean;
   };
   readonly ui: { readonly language: UiLanguage };
 }
@@ -81,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
     fallbacks: true,
     consent: [],
     consentVersion: 0,
+    consentImages: false,
   },
   ui: { language: 'system' },
 };

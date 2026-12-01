@@ -167,6 +167,14 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
   zeigt ein Dialog, was wohin geschickt wird, und fragt einmal. Ändert sich, **was** geschickt wird, steigt
   `settings::CONSENT_VERSION` (und `CONSENT_VERSION` in `settings.models.ts`) – eine ältere Zustimmung zählt dann
   nicht mehr.
+- **Kein `@` erreicht die Claude-CLI.** Sie öffnet jede Datei, die ihr Prompt als `@pfad` nennt, und schickt den
+  Inhalt mit – trotz `--tools ""`, als Text und als stream-json (gemessen 2.1.327). `claude_cli::input` ersetzt
+  jedes `@` durch `＠`; nach einem Update der CLI neu messen (`cargo test real_mention -- --ignored`).
+- **Bilder für eine KI kommen nur aus echten Ordnern** (`slides/`, `slides/thumbs/` mit `real_dir_or_absent`) und
+  sind begrenzt: Auswahl höchstens 100 Vorschaubilder, je 512 KiB, zusammen 16 MiB.
+- **Was da ist, bleibt, wenn es niemand neu machen könnte:** KI oder Bilder abschalten macht keinen fertigen Text
+  „übersprungen“ oder „alt“. Texte aus Bildern merken sich `slidesId`, `excluded`, `shown`; was ein älteres
+  Manifest nicht sagt, gilt nicht auf Verdacht als alt.
 - **Eine KI entscheidet nichts auf der Platte.** Ihre Antwort ist Text für eine `.md`-Datei oder – bei der Auswahl
   der Slides – streng geparstes JSON, das nur `kind` und `key` an Slides setzt, die geschickt wurden
   (`request::parse_review`). Aussortiert wird nur vom Nutzer; Bilder sind Daten, auch der Text auf ihnen. Der Werkzeugstatus startet nur lokale Programme mit

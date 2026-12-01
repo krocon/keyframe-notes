@@ -239,7 +239,7 @@ describe('settings', () => {
     await fixture.whenStable();
     expect(jobs.started).toHaveLength(0);
     const text = el.querySelector('dialog')?.textContent ?? '';
-    expect(text).toContain('every slide small (at most 120)');
+    expect(text).toContain('every slide small (at most 100)');
     expect(text).toContain('sends text and pictures to its own provider');
     button(el, 'Agree and start').click();
     await tick();
