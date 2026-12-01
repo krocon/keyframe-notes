@@ -3,7 +3,8 @@
 # macOS (universal .dmg/.app), Windows (.msi + NSIS .exe) and Linux (.deb, .rpm, .AppImage)
 # with tauri-apps/tauri-action and attaches them to a DRAFT GitHub release.
 #
-# Triggers: manually (Actions → Release → Run workflow) or by pushing a tag `v*`.
+# Triggers: manually (Actions → Release → Run workflow; `ref` names the tag to build, e.g.
+# `v0.2.0` – empty builds the branch the workflow is started on) or by pushing a tag `v*`.
 # Nothing is published automatically: the release stays a draft until Marc publishes it.
 #
 # Signing is optional. Without the secrets below the packages are built unsigned
@@ -13,6 +14,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: 'What to build: a tag like v0.2.0 (empty: the branch chosen above)'
+        type: string
+        default: ''
       draft:
         description: 'Create the GitHub release as a draft'
         type: boolean
@@ -34,14 +39,22 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
       - name: Versions agree (and match the tag, if any)
         id: v
+        env:
+          # never pasted into the script: an input is text from whoever starts the run
+          BUILD_REF: ${{ inputs.ref }}
         run: |
           node scripts/version.mjs check
           v=$(node -p "require('./package.json').version")
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$v" ]]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $v"; exit 1
+          tag=""
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then tag="$GITHUB_REF_NAME"; fi
+          if [[ "$BUILD_REF" == v* ]]; then tag="$BUILD_REF"; fi
+          if [[ -n "$tag" && "$tag" != "v$v" ]]; then
+            echo "::error::tag $tag does not match package.json version $v"; exit 1
           fi
 
   build:
@@ -66,12 +79,14 @@ jobs:
       HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Linux system dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev pkg-config rpm
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5

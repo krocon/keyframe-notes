@@ -1,8 +1,10 @@
 # CI- und Release-Workflows (Vorlagen)
 
-Die Workflows liegen hier als **Vorlagen** und laufen nicht von selbst (Design 006): `.github/workflows/` ist leer.
-Wer sie einschaltet, entscheidet Marc – ein Workflow läuft auf seinem GitHub-Konto. Vorbild: Files and Folders
-(`docs/ci/`, Design 017).
+Die Workflows liegen hier als **Vorlagen** (Design 006). Wer sie einschaltet, entscheidet Marc – ein Workflow läuft
+auf seinem GitHub-Konto. Vorbild: Files and Folders (`docs/ci/`, Design 017).
+
+**Stand 01.12.2026:** `release.yml` ist auf Marcs Auftrag eingeschaltet (`.github/workflows/release.yml`, gleicher
+Inhalt wie die Vorlage – beide zusammen ändern). `ci.yml` ist weiter nur Vorlage.
 
 | Vorlage | Ziel im Repo | Zweck |
 |---|---|---|
@@ -24,7 +26,9 @@ Danach in GitHub:
 1. **Actions → CI** abwarten. Beim ersten Lauf ist mit **Fehlern unter Windows und Linux** zu rechnen: Der Code
    hinter `cfg` (Prozessgruppen bzw. Job Objects, Schlüsselbund je System, `explorer`/`xdg-open`, Klonen von
    Dateien) wurde nur auf dem Mac gebaut. Viele Tests laufen nur unter Unix (Fake-Programme sind Shell-Skripte).
-2. **Actions → Release → Run workflow** (Branch `main`, „draft“ angehakt). Ergebnis: ein Release-**Entwurf** mit
+2. **Actions → Release → Run workflow** (Branch `main`, „draft“ angehakt; `ref` = der Tag, der gebaut werden soll,
+   z. B. `v0.2.0` – leer baut den Branch). Von der Kommandozeile:
+   `gh workflow run release.yml --ref main -f ref=v0.2.0 -f draft=true`. Ergebnis: ein Release-**Entwurf** mit
    `.dmg`/`.app.tar.gz` (macOS universal), `.msi` + `-setup.exe` (Windows), `.deb`, `.rpm`, `.AppImage` (Linux).
    Nichts ist veröffentlicht, bis der Entwurf von Hand freigegeben wird.
 3. Ohne Signatur-Secrets sind die Pakete **unsigniert** (Hinweise für Nutzer: README „Installation“). Secrets und
