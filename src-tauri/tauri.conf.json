@@ -1,0 +1,53 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Keyframe Notes",
+  "version": "../package.json",
+  "identifier": "io.github.krocon.keyframenotes",
+  "build": {
+    "frontendDist": "../dist/keyframe-notes/browser",
+    "devUrl": "http://localhost:1421",
+    "beforeDevCommand": "pnpm start",
+    "beforeBuildCommand": "pnpm build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Keyframe Notes",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 720,
+        "minHeight": 480,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost",
+      "devCsp": null,
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "license": "MIT",
+    "licenseFile": "../LICENSE",
+    "targets": ["app", "dmg"],
+    "publisher": "Marc Kronberg",
+    "copyright": "© 2026 Marc Kronberg",
+    "homepage": "https://github.com/krocon/keyframe-notes",
+    "category": "Productivity",
+    "shortDescription": "YouTube videos as a folder of notes",
+    "longDescription": "Keyframe Notes downloads YouTube videos and writes a folder per video: the video, the slides as still images, the transcript, a summary and a prompt for producing a new video in the same style.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+# Prompts
+
+Keyframe Notes entsteht über **Feature-Prompts**. Jeder Prompt ist ein in sich geschlossener Auftrag; gemeinsame
+Regeln stehen in [`000-arbeitsweise.md`](000-arbeitsweise.md). Zu jedem Prompt gehört ein Design-Dokument
+`NNN-<slug>.design.md` (Phase 1), das vor der Umsetzung freigegeben wird. Fertige Prompts wandern nach `done/`.
+
+## Index
+
+| Nr. | Prompt | Slug / Branch | Braucht | Status |
+|---|---|---|---|---|
+| 000 | [Gemeinsame Arbeitsweise](000-arbeitsweise.md) | – | – | gilt |
+| 001 | [Projekt aufsetzen und erster Durchstich](001-projekt-und-durchstich.md) | `durchstich` / `feat/durchstich` | – | Phase 1a (Gerüst) ✅ · Phase 1b (Design) 🛑 wartet auf Freigabe · Phasen 2–6 offen |
+
+## Nächste Prompts
+
+Noch nicht geschrieben; Reihenfolge = Empfehlung. Jeder setzt 001 voraus.
+
+| Nr. | Thema | Inhalt |
+|---|---|---|
+| 002 | Sprechtext lokal mit Whisper | Werkzeug und Modell des Nutzers, Wortzeitstempel; zweite Quelle für die Stufe `transcript`, wenn YouTube keine Untertitel hat |
+| 003 | Lokale Videodateien als Quelle | ohne Netz: statt URL eine Datei, die Stufen `probe` und `download` entfallen |
+| 004 | Slides durchsehen und Texte bearbeiten | Slides im Cover-Grid durchsehen, aussortieren, Mitschrift neu schreiben; Texte bearbeiten und speichern |
+| 005 | Bildsprache per KI | Bildsprache aus den Slides; Auswahl der wichtigen Seiten durch die KI |
+| 006 | Pakete und Release | Pakete je OS, App-Icon, CI-Vorlagen, Release, `THIRD-PARTY-NOTICES.txt` |
+| 007 | Übergabe an `videoserien` | Nachbau-Prompt direkt an das Projekt `videoserien` übergeben (Serie anlegen, Konzept-Datei) |

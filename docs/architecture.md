@@ -1,0 +1,133 @@
+# Architektur
+
+> Entscheidungen, Herkunft übernommener Bausteine, Abhängigkeiten und die CSP von Keyframe Notes.
+> Regeln für die tägliche Arbeit: `CLAUDE.md` §4. Entwurf des ersten Durchstichs:
+> `prompts/001-projekt-und-durchstich.design.md`.
+
+## Überblick
+
+```
+Fenster (Angular 22, zoneless)                         Rust (Tauri 2)
+  Komponenten ── Stores (Signals) ── *Api (Fassade) ──invoke──▶ commands.rs (dünn, async)
+                                                                   │ spawn_blocking / Job-Thread
+                                                                   ▼
+                                                        reine Module ohne Tauri
+                                                        (tools/, später pipeline/, transcript/, slides/ …)
+                                                                   │ ohne Shell, Argument-Arrays
+                                                                   ▼
+                                                        yt-dlp · ffmpeg · deno   (vom Nutzer installiert)
+```
+
+- Die App schreibt **einen Ordner mit normalen Dateien** je Video. Es gibt keine Datenbank; der Zustand eines
+  Videos steht in dessen Manifest `keyframe-notes.json`.
+- Das Frontend kennt keine Pfade und keine Programme. Es nennt Dinge per Art und Id; Rust rechnet Pfade und baut
+  Argumente.
+
+## Entscheidungen
+
+| # | Entscheidung | Begründung |
+|---|---|---|
+| A1 | Tauri 2 + Angular 22 + Rust wie Files and Folders | gleicher Autor, bewährte Regeln und Bausteine; kleine Binary, WebView des Systems |
+| A2 | Externe Programme werden **gesucht, nie gebündelt oder geladen** | yt-dlp-Binaries sind GPLv3+, ffmpeg LGPL/GPL – in einer MIT-App nicht bündeln; kein Selbst-Update, keine Notarisierungsfragen |
+| A3 | Suchpfad = Standardorte (macOS: `path_helper`, Homebrew, `~/.local/bin`, `~/.deno/bin`, `~/.cargo/bin`) vor dem `PATH` der App; **keine Login-Shell** | eine aus dem Finder gestartete App hat einen minimalen `PATH`. Die Login-Shell zu fragen (wie Files and Folders, Design 061) führt das Profil des Nutzers aus – für drei Programme, deren Pfad man auch einstellen kann, ist das unnötig. Wer woanders installiert, setzt `tools.*Path` (Design 001) |
+| A4 | Ein Fehlertyp `AppError { code, message, path }` | wie `FsError` in Files and Folders; das UI übersetzt nach `code`, Rusts `message` steht nur in Klammern dahinter |
+| A5 | Commands nie synchron, blockierende Arbeit in `spawn_blocking` | synchrone Commands laufen in Tauri 2 auf dem Main-Thread und frieren das Fenster ein; Test `commands::command_rules` |
+| A6 | Architekturregeln als Test am Quelltext (`scripts/architecture.test.mjs`) | „kein `invoke()` außerhalb der Fassaden“, „kein `innerHTML`“, „keine Test-Doubles im Produktivcode“ lassen sich billig maschinell prüfen |
+| A7 | Dev-Server auf Port 1421 | Files and Folders nutzt 1420; beide Apps sollen nebeneinander laufen |
+| A8 | Texte zur Laufzeit aus Katalogen (en = Quelle, de dazu), Sprache des Systems beim Start | Mechanik aus Files and Folders (Design 015); eine Einstellung für die Sprache kommt mit den Einstellungen |
+
+## Übernommen aus Files and Folders
+
+Kopiert und angepasst, nicht als Abhängigkeit eingebunden. Quelle:
+`/Users/marckronberg/WebstormProjects/files-and-folders-tauri` (MIT, gleicher Autor), Stand 01.12.2026.
+
+| Hier | Quelle dort | Was geändert wurde |
+|---|---|---|
+| `src-tauri/src/tools/mod.rs` | `src-tauri/src/url_download/tools.rs` | `tool_settings` (liest `download.*Path`) entfällt bis zu den Einstellungen; `DownloadTools` heißt `ToolsReport` und nennt zusätzlich die durchsuchten Ordner (`searched`, Funktion `report`) |
+| `src-tauri/src/tools/env.rs` | `src-tauri/src/shell/env.rs` (`merge_path`, `fallback_dirs`, `parse_path_helper`, `system_paths`) | ohne Login-Shell (A3); `standard_dirs` nennt zusätzlich `~/.local/bin` und `~/.deno/bin` auf macOS |
+| `src-tauri/src/platform/process.rs` | `src-tauri/src/platform/process.rs` | ohne `decode_oem` (hier wird keine Konsolenausgabe dekodiert) |
+| `src-tauri/src/about.rs` | `src-tauri/src/about.rs` | unverändert bis auf den Namen im Test |
+| `src-tauri/src/commands.rs` (`blocking`, Test `command_rules`) | `src-tauri/src/commands.rs` | Liste der Command-Dateien, keine Ausnahmen für den Main-Thread |
+| `src-tauri/src/error.rs` | `src-tauri/src/error.rs` (Form von `FsError`) | eigene, kurze Code-Liste |
+| `src/app/core/i18n/i18n.ts`, `i18n.spec.ts`, `catalogs.spec.ts` | `src/app/core/i18n/` | Katalogliste; die Prüfungen für Aktionen und Farb-Token entfallen |
+| `src/app/core/error/app-error.ts` | `src/app/core/fs/fs-error.ts` | eigene Code-Liste |
+| `src/app/core/about/` | `src/app/core/about/` | Fassade ohne `providedIn: 'root'` – verdrahtet in `app.config.ts` |
+| `src/styles.css` (Namen der Tokens, Werte hell/dunkel) | `src/styles.css` | nur die allgemeinen Tokens; neu `--color-ok`, `--color-warning`, `--spacing-*` |
+| `src/assets/font-awesome-4.5.0/` | `src/assets/font-awesome-4.5.0/` | unverändert |
+| `scripts/version.mjs`, `version.test.mjs` | `scripts/` | Name der Crate |
+| `angular.json`, `tsconfig*.json`, `eslint.config.js`, `.prettierrc`, `.editorconfig` | Root | Projektname, Port 1421 |
+| `prompts/000-arbeitsweise.md` | `prompts/000-arbeitsweise.md` | gekürzt und angepasst |
+
+Weitere Bausteine, die der Durchstich übernehmen wird (URL-Prüfung, Argument-Arrays, Fortschrittszeilen hinter
+einer Zufallsmarke, Job mit Abbruch, pHash, atomares Schreiben, Einstellungen, Schlüsselbund, `reqwest` mit eigener
+rustls-Konfiguration, URI-Schema mit Tokens, GuiExpert-Brücke, Controls, Dialoge), stehen im Design-Dokument und
+kommen mit ihrer Herkunft in diese Tabelle, sobald sie im Repo sind.
+
+## Abhängigkeiten
+
+### npm (Laufzeit)
+
+| Paket | Wofür |
+|---|---|
+| `@angular/core`, `common`, `compiler`, `platform-browser` 22 | UI-Framework (zoneless, Signals) |
+| `@tauri-apps/api` 2 | `invoke`, `isTauri` – nur in den Fassaden |
+| `rxjs`, `tslib` | von Angular verlangt |
+
+Noch nicht installiert, aber verbindlich für Prompt 001 (kommen mit Phase 3): `@guiexpert/table` 1.1.119,
+`@guiexpert/angular-table` 22.1.119, `editlicious-editor` 1.3.0.
+
+### npm (Entwicklung)
+
+`@angular/build`, `@angular/cli`, `@angular/compiler-cli`, `typescript` (Build) · `vitest`, `jsdom` (Tests) ·
+`eslint`, `@eslint/js`, `typescript-eslint`, `angular-eslint`, `@angular-eslint/builder` (Lint) · `prettier`
+(Format) · `@tauri-apps/cli` (Dev-Fenster, Build, Icons).
+
+### Crates
+
+| Crate | Wofür |
+|---|---|
+| `tauri` 2, `tauri-build` | Fenster, Commands, Build |
+| `serde`, `serde_json` | DTOs über die Grenze, später Manifest und Einstellungen |
+| `libc` (nur Unix) | `setsid`/`killpg`: ein Kindprozess mit allem, was er startet, beenden |
+| `windows-sys` (nur Windows) | Job Object für dasselbe unter Windows |
+| `tempfile` (nur Tests) | Testordner und Fake-Programme |
+
+### Mitgelieferte Dateien
+
+| Was | Lizenz | Wofür |
+|---|---|---|
+| Font Awesome 4.5.0 (`src/assets/font-awesome-4.5.0/`) | Font SIL OFL 1.1, CSS MIT | Icons der gesamten UI |
+
+## Sicherheit
+
+### Content Security Policy (`src-tauri/tauri.conf.json`)
+
+```
+default-src 'self';
+script-src 'self';
+style-src 'self' 'unsafe-inline';
+img-src 'self' data:;
+font-src 'self' data:;
+connect-src ipc: http://ipc.localhost
+```
+
+| Ausnahme | Begründung |
+|---|---|
+| `style-src 'unsafe-inline'` (+ `dangerousDisableAssetCspModification: ["style-src"]`) | Angular setzt Komponenten-Styles zur Laufzeit als `<style>`-Elemente; ohne die Ausnahme hätte die App kein CSS. Skripte bleiben auf `'self'` beschränkt. Übernommen aus Files and Folders |
+| `connect-src ipc: http://ipc.localhost` | der IPC-Kanal von Tauri; es gibt keine andere Verbindung aus dem Fenster – ins Netz geht nur Rust |
+
+Geplant mit Phase 3 (Design 001, dort begründet): `script-src 'self' 'wasm-unsafe-eval'` und `worker-src 'self'`
+für die WebAssembly-Engine von `editlicious-editor`, sowie ein eigenes Bild-Schema in `img-src` für die Slides.
+
+### Fähigkeiten des Fensters
+
+`src-tauri/capabilities/default.json` erlaubt nur `core:default`. Keine Plugins für Dateisystem, Shell oder HTTP –
+jede Fähigkeit ist ein eigener, schmaler Command in `commands.rs`.
+
+### Externe Programme
+
+- Gesucht wird nur in absoluten Ordnern; ein relativer `PATH`-Eintrag wird übersprungen, ein eingestellter Pfad muss
+  absolut sein und (unter Windows) auf diesem Rechner liegen.
+- Die Versionsprüfung läuft in einer eigenen Prozessgruppe mit Zeitlimit (yt-dlp 20 s, sonst 5 s); hängt sie, wird
+  die ganze Gruppe beendet. Gelesen werden höchstens 4 KiB, übernommen nur `[0-9A-Za-z.+_-]{1,40}`.
+- Nichts davon wird geloggt.

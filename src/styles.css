@@ -1,0 +1,121 @@
+@import './assets/font-awesome-4.5.0/css/font-awesome.min.css';
+
+/*
+ * Design tokens. Components use these variables instead of literal values; a new token is
+ * added here for light AND dark. Names follow Files and Folders (`src/styles.css` there), so
+ * its controls, dialogs and the GuiExpert bridge can be taken over unchanged.
+ */
+:root {
+  color-scheme: light dark;
+
+  --color-bg: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-surface-raised: #eef0f3;
+  --color-text: #1d2027;
+  --color-muted: #5d6573;
+  --color-border: #d3d7de;
+  --color-accent: #2f6fde;
+  --color-accent-text: #ffffff;
+  --color-focus: #1f5bc7;
+  --color-danger: #c62f3a;
+  --color-danger-bg: #fdecee;
+  --color-danger-text: #7d1720;
+  --color-ok: #1f7a43;
+  --color-warning: #8a5a00;
+
+  --color-button-bg: var(--color-surface);
+  --color-button-text: var(--color-text);
+  --color-button-border: var(--color-border);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --spacing-1: 0.25rem;
+  --spacing-2: 0.5rem;
+  --spacing-3: 0.75rem;
+  --spacing-4: 1rem;
+  --spacing-6: 1.5rem;
+  --control-height: 1.875rem;
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  --font-size-xs: 0.875rem;
+  --font-size-sm: 0.9375rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #16181d;
+    --color-surface: #1e2128;
+    --color-surface-raised: #262a33;
+    --color-text: #e4e7ec;
+    --color-muted: #9aa3b2;
+    --color-border: #353a45;
+    --color-accent: #5b8ef0;
+    --color-accent-text: #16181d;
+    --color-focus: #8fb3ff;
+    --color-danger: #ef7a83;
+    --color-danger-bg: #3a1c20;
+    --color-danger-text: #ffc9cd;
+    --color-ok: #5fcf80;
+    --color-warning: #f2c14e;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  height: var(--control-height);
+  padding: 0 var(--spacing-3);
+  border: 1px solid var(--color-button-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-button-bg);
+  color: var(--color-button-text);
+  font: inherit;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+
+/* Text for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

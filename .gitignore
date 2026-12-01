@@ -1,1 +1,33 @@
+# Compiled output
+/dist
+/tmp
+/out-tsc
+
+# Node
+/node_modules
+npm-debug.log
+
+# Rust
+/src-tauri/target
+/src-tauri/gen
+
+# IDEs and editors
 /.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.history/*
+
+# Tools
+/.angular/
+/coverage
+/.claude/
+/.agents/
+/.gemini/
+
+# Local trial runs (videos, slides, measurements) – never in the repository
+/.work/
+
+# System files
+.DS_Store
+Thumbs.db

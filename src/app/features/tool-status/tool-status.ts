@@ -1,0 +1,130 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { errorText } from '../../core/error/app-error';
+import { TOOL_KEYS, ToolKey, ToolState, ToolStatus as Status } from '../../core/tools/tools.models';
+import { ToolsStore } from '../../core/tools/tools.store';
+import { TOOL_STATUS_TEXTS } from './tool-status-texts';
+
+interface Row {
+  readonly key: ToolKey;
+  readonly label: string;
+  readonly status: Status;
+  readonly icon: string;
+  readonly stateText: string;
+}
+
+const ICONS: Readonly<Record<ToolState, string>> = {
+  ok: 'fa-check',
+  missing: 'fa-times',
+  tooOld: 'fa-exclamation-triangle',
+  failed: 'fa-exclamation-triangle',
+};
+
+/**
+ * Which external tools were found, in which version and where. If a required tool is
+ * missing, it says what is missing and which folders were searched. Everything that comes
+ * from a program (version, path) is shown as text only.
+ */
+@Component({
+  selector: 'app-tool-status',
+  template: `
+    <section class="tools" [attr.aria-label]="t.heading" [attr.aria-busy]="store.loading()">
+      <header class="head">
+        <h2>{{ t.heading }}</h2>
+        <button type="button" class="btn" [disabled]="store.loading()" (click)="store.refresh()">
+          <i class="fa fa-refresh" aria-hidden="true"></i>
+          {{ t.searchAgain }}
+        </button>
+      </header>
+
+      @if (store.error(); as error) {
+        <p class="problem" role="alert">{{ errorOf(error) }}</p>
+      } @else if (rows().length) {
+        <ul class="list">
+          @for (row of rows(); track row.key) {
+            <li class="row" [class]="'state-' + row.status.state">
+              <i class="fa fa-fw" [class]="row.icon" aria-hidden="true"></i>
+              <span class="name">{{ row.label }}</span>
+              <span class="state">{{ row.stateText }}</span>
+              @if (row.status.path; as path) {
+                <span class="path">{{ path }}</span>
+              }
+            </li>
+          }
+        </ul>
+        @if (store.report()?.ytDlpOutdated) {
+          <p class="hint">{{ t.outdated }}</p>
+        }
+        @if (store.unusable().length) {
+          <div class="problem" role="alert">
+            <p>{{ t.cannotStart(missingNames()) }}</p>
+            @if (store.report()?.searched; as searched) {
+              <p>{{ t.searchedIn }}</p>
+              <ul class="searched">
+                @for (dir of searched; track dir) {
+                  <li>{{ dir }}</li>
+                }
+              </ul>
+            }
+            <p>{{ t.install }}</p>
+          </div>
+        }
+      } @else {
+        <p class="hint" role="status">{{ t.searching }}</p>
+      }
+    </section>
+  `,
+  styleUrl: './tool-status.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ToolStatus {
+  protected readonly store = inject(ToolsStore);
+  protected readonly t = TOOL_STATUS_TEXTS;
+
+  protected readonly rows = computed<readonly Row[]>(() => {
+    const report = this.store.report();
+    if (!report) {
+      return [];
+    }
+    return TOOL_KEYS.map((key) => {
+      const status = report[key];
+      return {
+        key,
+        label: this.label(key, status),
+        status,
+        icon: ICONS[status.state],
+        stateText: this.stateText(status),
+      };
+    });
+  });
+
+  protected readonly missingNames = computed(() =>
+    this.store
+      .unusable()
+      .map((k) => this.t.names[k])
+      .join(', '),
+  );
+
+  constructor() {
+    void this.store.refresh();
+  }
+
+  protected errorOf = errorText;
+
+  private label(key: ToolKey, status: Status): string {
+    // the runtime that was found (deno or node) is the better name
+    return key === 'jsRuntime' && status.name ? status.name : this.t.names[key];
+  }
+
+  private stateText(status: Status): string {
+    switch (status.state) {
+      case 'ok':
+        return status.version ?? '';
+      case 'tooOld':
+        return this.t.tooOld(status.version ?? '');
+      case 'failed':
+        return this.t.failed;
+      case 'missing':
+        return status.configured ? this.t.missingConfigured : this.t.missing;
+    }
+  }
+}
