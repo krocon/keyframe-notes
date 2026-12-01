@@ -14,7 +14,7 @@ Regeln stehen in [`000-arbeitsweise.md`](000-arbeitsweise.md). Zu jedem Prompt g
 | 003 | [Lokale Videodateien als Quelle](done/003-lokale-videodateien.md) | `lokale-dateien` / `feat/lokale-dateien` | 001, 002 | umgesetzt ([Design](done/003-lokale-videodateien.design.md)) |
 | 004 | [Slides durchsehen und Texte bearbeiten](done/004-slides-durchsehen.md) | `slides-durchsehen` / `feat/slides-durchsehen` | 001 | umgesetzt ([Design](done/004-slides-durchsehen.design.md)) |
 | 005 | [Bildsprache per KI](done/005-bildsprache.md) | `bildsprache` / `feat/bildsprache` | 001, 004 | umgesetzt ([Design](done/005-bildsprache.design.md)) |
-| 006 | [Pakete und Release](done/006-pakete-und-release.md) | `pakete` / `feat/pakete` | 001 | umgesetzt ([Design](done/006-pakete-und-release.design.md)) · `v0.2.0` getaggt; offen: GitHub-Release |
+| 006 | [Pakete und Release](done/006-pakete-und-release.md) | `pakete` / `feat/pakete` | 001 | umgesetzt ([Design](done/006-pakete-und-release.design.md)) · `v0.2.0` getaggt, Release-Entwurf mit Paketen aus der CI; offen: veröffentlichen |
 
 ## Nächste Prompts
 

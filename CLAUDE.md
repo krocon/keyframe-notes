@@ -14,8 +14,8 @@
 ## 1. Stand
 
 - **Prompt 006 (Pakete und Release) ist umgesetzt** (`prompts/done/006-pakete-und-release*.md`): Version 0.2.0,
-  eigenes Icon, Bundle-Ziele für macOS/Windows/Linux, `THIRD-PARTY-NOTICES.txt`, CI-Vorlagen unter `docs/ci/`,
-  `docs/release.md`. Gebaut und angesehen: `.app`/`.dmg` auf Marcs Mac. **Getaggt:** `v0.2.0` (auf Marcs Ja vom 01.12.2026). **Kein GitHub-Release, nichts veröffentlicht.**
+  eigenes Icon, Bundle-Ziele für macOS/Windows/Linux, `THIRD-PARTY-NOTICES.txt`, CI-Vorlagen unter `docs/ci/` (`release.yml` ist eingeschaltet),
+  `docs/release.md`. Gebaut und angesehen: `.app`/`.dmg` auf Marcs Mac. **Getaggt:** `v0.2.0` (auf Marcs Ja vom 01.12.2026). Der Release-Workflow hat daraus Pakete für macOS, Windows und Linux gebaut und einen **Release-Entwurf** angelegt – **nicht veröffentlicht**; Windows- und Linux-Pakete hat noch niemand gestartet.
 - **Prompt 005 (Bildsprache per KI) ist umgesetzt** (`prompts/done/005-bildsprache*.md`): zwei Stufen, die Bilder
   an die KI schicken – `slideReview` (Art und wichtige Seiten je Slide, Antwort = streng geparstes JSON) und
   `visualStyle` (`visual-style.md`). Die Claude-CLI bekommt Bilder über `--input-format stream-json`. Am Testvideo
@@ -119,7 +119,7 @@ src-tauri/                   Rust (Tauri 2)
   capabilities/default.json  nur core:default
 scripts/                     version.mjs, architecture.test.mjs (Regeln aus §4 am Quelltext), notices.mjs (+ notices/),
                              release-notes.mjs
-docs/                        architecture.md, release.md (Pakete, Checkliste, Signierung), ci/ (Workflow-Vorlagen)
+docs/                        architecture.md, release.md (Pakete, Checkliste, Signierung), ci/ (Workflow-Vorlagen; `release.yml` läuft als `.github/workflows/release.yml`)
 prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, README = Index)
 .work/                       Probeläufe, Messskripte, Testvideo – gitignored
 ```

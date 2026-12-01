@@ -41,7 +41,8 @@ das Durchsehen und Bearbeiten des Ergebnisses (004) und die Bildsprache per KI (
   ([`docs/release.md`](docs/release.md), [`docs/ci/`](docs/ci/README.md))
 - ⏳ Als Nächstes: Übergabe an `videoserien` – siehe [`prompts/README.md`](prompts/README.md)
 
-Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind nicht gebaut.
+Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Die Pakete für Windows und Linux baut der Release-Workflow
+auf GitHub (0.2.0: alle drei Systeme grün) – gestartet hat sie dort noch niemand.
 
 ### Der Ordner je Video
 

@@ -42,8 +42,9 @@ Sichtbar ist die Version als Tooltip des Knopfs „Einstellungen“ und im Manif
 Jedes Paket enthält `THIRD-PARTY-NOTICES.txt` (`bundle.resources`). **Nicht** enthalten sind yt-dlp, ffmpeg, eine
 JavaScript-Laufzeit und whisper.cpp – die App findet sie auf dem Rechner des Nutzers (`docs/architecture.md` A2).
 
-Gebaut und angesehen ist bisher nur das macOS-Paket (Design 006, „Fortschritt“). Windows und Linux: Konfiguration
-nach dem Vorbild von Files and Folders, dort mit denselben Werten gebaut – hier ungeprüft.
+Gestartet und angesehen ist bisher nur das macOS-Paket (Design 006, „Fortschritt“). Windows und Linux baut der
+Release-Workflow (0.2.0: `.msi`, `-setup.exe`, `.deb`, `.rpm`, `.AppImage` – alle grün); installiert und gestartet
+hat sie noch niemand.
 
 ## Lizenzen der Bestandteile
 

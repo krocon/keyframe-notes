@@ -65,6 +65,11 @@
       App – Skripte mit Tests, Konfiguration, Doku; die Skripte sind in Files and Folders im Einsatz.
 - [x] Tag `v0.2.0` (annotiert, auf `b12c80d`) auf Marcs Ja vom 01.12.2026 angelegt und gepusht. Kein Workflow ist
       aktiv, also baut der Tag nichts.
-- [ ] **GitHub-Release: Marcs Schritt** (`docs/release.md`, Checkliste). Notizen für diesen ersten Tag:
-      `node scripts/release-notes.mjs <erster Commit> v0.2.0` (ohne älteren Tag nimmt das Skript sonst „seit dem
-      letzten Tag“ – und der ist jetzt `v0.2.0` selbst).
+- [x] Release mit der GitHub-CI gebaut (Marcs Auftrag vom 01.12.2026): `release.yml` eingeschaltet, mit der
+      Eingabe `ref` (welcher Tag gebaut wird). Lauf [46724905539](https://github.com/krocon/keyframe-notes/actions/runs/46724905539) für `v0.2.0`: `check`, Windows, Linux und
+      macOS (universal) grün – der Code hinter `cfg(windows)` und für Linux übersetzt beim ersten Versuch.
+      Entwurf „Keyframe Notes v0.2.0“ (Vorabversion) mit sieben Dateien: `.dmg` 13,6 MB und `.app.tar.gz` (universal),
+      `-setup.exe` 5,2 MB, `.msi` 6,9 MB, `.deb` 7,7 MB, `.rpm` 7,7 MB, `.AppImage` 85,7 MB. Notizen aus
+      `scripts/release-notes.mjs` in den Entwurf geschrieben. **Nicht geprüft:** ob die Windows- und Linux-Pakete
+      starten.
+- [ ] **Entwurf veröffentlichen: Marcs Schritt.**
