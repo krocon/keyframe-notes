@@ -38,22 +38,29 @@ describe('App', () => {
     });
   });
 
-  it('shows the title with the version and the tool status', async () => {
+  it('has no title line of its own: the tool status and the settings share the first row', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('h1')?.textContent).toBe('Keyframe Notes');
-    expect(el.querySelector('.version')?.textContent).toBe('0.1.0');
-    expect(el.querySelector('app-tool-status')).not.toBeNull();
+    expect(el.querySelector('h1')).toBeNull();
+    const top = el.querySelector('.top');
+    expect(top?.querySelector('app-tool-status')).not.toBeNull();
+    expect(top?.querySelector('button.settings')).not.toBeNull();
     expect(el.querySelector('app-video-list')).not.toBeNull();
   });
 
-  it('shows the title without a version when there is no backend', async () => {
+  it('names the version at the settings button', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const button = (fixture.nativeElement as HTMLElement).querySelector('button.settings');
+    expect(button?.getAttribute('title')).toBe('Keyframe Notes 0.1.0');
+  });
+
+  it('names only the product when there is no backend', async () => {
     about.error = { code: 'no_backend', message: 'Tauri runtime not detected', path: null };
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('h1')?.textContent).toBe('Keyframe Notes');
-    expect(el.querySelector('.version')).toBeNull();
+    const button = (fixture.nativeElement as HTMLElement).querySelector('button.settings');
+    expect(button?.getAttribute('title')).toBe('Keyframe Notes');
   });
 });

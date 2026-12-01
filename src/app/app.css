@@ -4,24 +4,21 @@
   height: 100%;
 }
 
-.title {
+.top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--spacing-3);
-  padding: var(--spacing-3) var(--spacing-4);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface-raised);
 
-  & h1 {
-    margin: 0;
-    font-size: var(--font-size-lg);
-    font-weight: 600;
+  & .tools {
+    flex: 1;
+    min-width: 0;
+    /* the one-line status sits on the middle of the button */
+    align-self: center;
   }
-}
 
-.version {
-  color: var(--color-muted);
-  font-size: var(--font-size-xs);
+  & .settings {
+    flex: none;
+  }
 }
 
 .content {
@@ -39,8 +36,4 @@
 
 .result {
   flex: 3;
-}
-
-.spacer {
-  flex: 1;
 }

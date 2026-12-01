@@ -29,6 +29,7 @@ import { language } from '../../core/i18n/i18n';
 import { SlideView } from '../../core/results/results.models';
 import { clock } from '../videos/videos-logic';
 import { RESULT_TEXTS } from './result-texts';
+import { SlidePictures } from './slide-pictures';
 
 const ROW_HEIGHT = 96;
 const px = (v: number) => new Size(v, 'px');
@@ -84,6 +85,9 @@ export class SlideTable {
 
   protected readonly api = signal<TableApi | undefined>(undefined);
 
+  /** The pictures drawn last – see {@link SlidePictures}. */
+  private readonly pictures = new SlidePictures();
+
   /** A new language means new header texts – and so a new table. */
   protected readonly model = computed(() => {
     language();
@@ -96,6 +100,7 @@ export class SlideTable {
       const slides = this.slides();
       if (api) {
         untracked(() => {
+          this.pictures.clear(); // another folder, or new addresses for the same one
           api.setRows([...slides]);
           api.repaintHard();
         });
@@ -122,11 +127,10 @@ export class SlideTable {
         dom.appendChild(cell, dom.createText(clock(s.time)));
       }),
       col('imageUrl', t.colPicture, px(170), (cell, s, dom) => {
-        const img = dom.createElement<HTMLImageElement>('img');
-        img.loading = 'lazy';
-        img.decoding = 'async';
+        // TODO(guiexpert): the table builds every visible cell again on each scroll step; once it
+        // keeps the cells of rows that stay in view, this cache of elements can go.
+        const img = this.pictures.get(s.imageUrl, () => dom.createElement<HTMLImageElement>('img'));
         img.alt = RESULT_TEXTS.slideAlt(s.n);
-        img.src = s.imageUrl;
         dom.addClass(cell, 'kn-slide-picture');
         dom.appendChild(cell, img);
       }),

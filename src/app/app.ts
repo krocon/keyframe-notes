@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { AboutApi } from './core/about/about-api';
 import { SettingsStore } from './core/settings/settings.store';
 import { APP_TEXTS } from './app-texts';
@@ -10,25 +10,26 @@ import { ToolStatus } from './features/tool-status/tool-status';
 import { VideoList } from './features/videos/video-list';
 
 /**
- * The window: the title line with the settings, above the list of videos, below the result
- * of the selected row. The status of the external tools is one line while all is well.
+ * The window: first the status of the external tools (one line while all is well) with the
+ * settings beside it, then the list of videos, below the result of the selected row. The
+ * product name is in the title bar of the window; the version is the tooltip of the settings.
  */
 @Component({
   selector: 'app-root',
   imports: [ToolStatus, VideoList, ResultView, SettingsDialog, ConsentDialog],
   template: `
-    <header class="title">
-      <h1>{{ t.title }}</h1>
-      @if (version(); as v) {
-        <span class="version">{{ v }}</span>
-      }
-      <span class="spacer"></span>
-      <button type="button" class="btn" (click)="settingsOpen.set(true)">
-        <i class="fa fa-cog" aria-hidden="true"></i> {{ s.open }}
-      </button>
-    </header>
     <main class="content">
-      <app-tool-status />
+      <div class="top">
+        <app-tool-status class="tools" />
+        <button
+          type="button"
+          class="btn settings"
+          [title]="about()"
+          (click)="settingsOpen.set(true)"
+        >
+          <i class="fa fa-cog" aria-hidden="true"></i> {{ s.open }}
+        </button>
+      </div>
       <app-video-list class="videos" />
       <app-result-view class="result" />
     </main>
@@ -45,6 +46,11 @@ export class App {
   protected readonly s = SETTINGS_TEXTS;
   protected readonly version = signal<string | null>(null);
   protected readonly settingsOpen = signal(false);
+  /** Product and version, e.g. "Keyframe Notes 0.1.0". */
+  protected readonly about = computed(() => {
+    const version = this.version();
+    return version ? `${this.t.title} ${version}` : this.t.title;
+  });
 
   constructor() {
     // the settings bring the language and the target folder
@@ -52,7 +58,7 @@ export class App {
     inject(AboutApi)
       .getAppInfo()
       .then((info) => this.version.set(info.version))
-      // without a backend (plain browser) the title simply has no version
+      // without a backend (plain browser) there simply is no version
       .catch(() => this.version.set(null));
   }
 }

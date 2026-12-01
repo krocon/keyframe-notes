@@ -50,7 +50,7 @@ laufen kann.
 
 ```
 src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
-  app/app.ts                 Fenster: Titelzeile, Werkzeugstatus, Videoliste, Ergebnis; Dialoge
+  app/app.ts                 Fenster: Werkzeugstatus + Einstellungen in einer Zeile, Videoliste, Ergebnis; Dialoge
   app/core/error/            AppError { code, message, path }, toAppError, describeAppError/errorText, Texte
   app/core/about/            AboutApi (get_app_info)
   app/core/tools/            ToolsApi (tool_status), ToolsStore (Root: Bericht, `ready`)
@@ -63,7 +63,7 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   app/features/videos/       VideosStore (Root: Zeilen, Prüfung, der eine Job, Zustimmung), videos-logic.ts (rein),
                              VideoList (Zielordner, Knöpfe), VideoTable (GuiExpert Table, editierbare Zellen)
   app/features/result/       ResultStore (Root: Ordner der gewählten Zeile, Text je Reiter), ResultView (Reiter),
-                             SlideTable (GuiExpert Table)
+                             SlideTable (GuiExpert Table), SlidePictures (die `<img>` der letzten Zeilen)
   app/features/settings/     SettingsDialog, ConsentDialog, Texte
   app/features/tool-status/  Werkzeuge: eine Zeile, solange alles da ist; sonst was fehlt und wo gesucht wurde
   app/shared/text-view/      Wrapper um `<editlicious-editor>` – einzige Stelle mit CUSTOM_ELEMENTS_SCHEMA

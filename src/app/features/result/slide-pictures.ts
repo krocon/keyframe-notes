@@ -1,0 +1,67 @@
+/** Pictures kept by default: a few screens of rows (a 1080p picture is about 8 MB once decoded). */
+const DEFAULT_LIMIT = 32;
+/** How often a picture that failed is asked for again while it is shown. */
+const MAX_RETRIES = 3;
+const RETRY_MS = 400;
+
+/**
+ * The `<img>` elements of the slides drawn last, by address.
+ *
+ * The table builds every visible cell again on each scroll step. A new `<img>` per step would
+ * ask Rust for the picture again (the answer is `no-store`) and decode it again – the picture
+ * is blank in between. So the cell gets the element it had before: loaded, decoded, nothing
+ * to wait for.
+ */
+export class SlidePictures {
+  /** Insertion order = age: the first entry is the one drawn longest ago. */
+  private readonly byUrl = new Map<string, HTMLImageElement>();
+
+  constructor(private readonly limit = DEFAULT_LIMIT) {}
+
+  get size(): number {
+    return this.byUrl.size;
+  }
+
+  /** The element for `url`: the one from the last draw, else a new one from `create`. */
+  get(url: string, create: () => HTMLImageElement): HTMLImageElement {
+    let img = this.byUrl.get(url);
+    if (img) {
+      this.byUrl.delete(url);
+    } else {
+      img = this.load(url, create());
+    }
+    this.byUrl.set(url, img);
+    if (this.byUrl.size > this.limit) {
+      const oldest = this.byUrl.keys().next();
+      if (!oldest.done) {
+        this.byUrl.delete(oldest.value);
+      }
+    }
+    return img;
+  }
+
+  clear(): void {
+    this.byUrl.clear();
+  }
+
+  private load(url: string, img: HTMLImageElement): HTMLImageElement {
+    let retries = 0;
+    img.decoding = 'sync';
+    img.addEventListener('error', () => {
+      // "too many at once" (503) is over a moment later
+      const shown = img.isConnected && this.byUrl.get(url) === img;
+      if (!shown) {
+        if (this.byUrl.get(url) === img) {
+          this.byUrl.delete(url);
+        }
+        return;
+      }
+      if (retries < MAX_RETRIES) {
+        retries++;
+        setTimeout(() => (img.src = url), RETRY_MS * retries);
+      }
+    });
+    img.src = url;
+    return img;
+  }
+}

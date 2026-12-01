@@ -31,6 +31,12 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 - **`docs/themes.md`** stammt aus Files and Folders und beschreibt dessen Farbschemata. Hier gibt es bisher nur
   hell/dunkel nach dem System (`src/styles.css`). Entscheiden: Schemata übernehmen (eigener Prompt) oder die Datei
   entfernen.
+- **GuiExpert Table baut bei jedem Scroll-Schritt alle sichtbaren Zellen neu** – Bilder flackerten. Hier umgangen:
+  `SlidePictures` hängt das alte `<img>` wieder ein (`// TODO(guiexpert)` in `slide-table.ts`). Im Mono-Repo
+  vorgeschlagen: `prompts/029-zellen-beim-scrollen-behalten.md`. Wenn das veröffentlicht ist: Cache entfernen, und
+  prüfen, ob die Videoliste Fokus und Cursor noch von Hand wiederherstellen muss.
+- Slide-Bilder gehen in voller Größe (1920 × 1080) ins Fenster, gezeigt werden 160 × 90. Kleine Vorschaubilder aus
+  Rust würden Laden und Speicher sparen.
 - Videoliste: Pfeiltasten zwischen den Zeilen und `Entf` für „Zeile entfernen“ (heute: Tab und der Knopf je Zeile).
 - Die Liste der Zeilen überlebt keinen Neustart der App (nur der Zielordner wird gemerkt).
 - Windows und Linux: Code hinter `cfg`, aber nie gebaut oder gestartet.
