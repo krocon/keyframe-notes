@@ -69,16 +69,18 @@ export function checkFits(row: VideoRow, input: RowInput): boolean {
   return sourceOf(row) === input.url && row.targetName === input.targetName;
 }
 
-export type StatusKind =
-  | 'blank'
-  | 'ready'
-  | 'invalid'
-  | 'waiting'
-  | 'running'
-  | 'done'
-  | 'needsAi'
-  | 'error'
-  | 'cancelled';
+export const STATUS_KINDS = [
+  'blank',
+  'ready',
+  'invalid',
+  'waiting',
+  'running',
+  'done',
+  'needsAi',
+  'error',
+  'cancelled',
+] as const;
+export type StatusKind = (typeof STATUS_KINDS)[number];
 
 export interface RowStatus {
   readonly kind: StatusKind;

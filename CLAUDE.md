@@ -81,7 +81,8 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   app/core/os/               ClipboardApi (nur auf Knopfdruck)
   app/core/i18n/             Laufzeit-i18n; Kataloge je Feature `*-texts.ts` + `*-texts.de.ts`, catalogs.spec.ts
   app/features/videos/       VideosStore (Root: Zeilen, Prüfung, der eine Job, Zustimmung), videos-logic.ts (rein),
-                             VideoList (Zielordner, Knöpfe), VideoTable (GuiExpert Table, editierbare Zellen)
+                             VideoList (Zielordner, Knöpfe), VideoTable (GuiExpert Table, editierbare Zellen),
+                             video-table-model.ts (rein: Spalten, `changedCells` – welche Zellen neu zu zeichnen sind)
   app/features/result/       ResultStore (Root: Ordner der gewählten Zeile, Text je Reiter), ResultView (Reiter),
                              SlideTable (GuiExpert Table), SlideGrid (Cover Grid: durchsehen, aussortieren),
                              SlidePictures (die `<img>` der letzten Zeilen und Kacheln, für Repaints)
@@ -237,6 +238,10 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
   kommt – nicht mehr bei jedem Scroll-Schritt oder Klick. Geänderte Daten zeigt erst `repaintHard()`/`repaint()`/
   `updateCells()`; ein Aussehen nach Auswahl oder Fokus gehört in `getCustomClassesAt()`. Ein Repaint baut alle
   sichtbaren Zellen neu – darum hängt `SlidePictures` nach dem Aussortieren das alte `<img>` wieder ein.
+- Einzelne Zellen neu zeichnen: `updateCells()` (Vorbild `features/videos/video-table.ts`). Die Zelle bekommt
+  **dasselbe `<div>`** wieder, geleert, aber mit ihren Klassen und Attributen – ein Renderer setzt deshalb, was er
+  an die Zelle hängt, **oder nimmt es weg** (`classList.toggle`), nie nur dazu. Kein `getCustomClassesAt()` für
+  etwas, das sich ändert, während ein Eingabefeld den Fokus hat: eine geänderte Klasse baut die ganze Zeile neu.
 - Lücken in der Table nicht hier umgehen: im Mono-Repo lösen oder dort als TODO vorschlagen und hier mit
   `// TODO(guiexpert): …` markieren.
 

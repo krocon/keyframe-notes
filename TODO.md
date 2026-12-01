@@ -50,12 +50,12 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 - **`docs/themes.md`** stammt aus Files and Folders und beschreibt dessen Farbschemata. Hier gibt es bisher nur
   hell/dunkel nach dem System (`src/styles.css`). Entscheiden: Schemata übernehmen (eigener Prompt) oder die Datei
   entfernen.
-- **Videoliste ohne Neuaufbau beim Tippen:** Seit GuiExpert Table 1.1.121 (gehoben am 01.12.2026) behalten
-  Zeilen im Blick ihre Zellen; Scrollen und Klicken bauen nichts mehr neu (im Browser gemessen). Die Videoliste
-  tauscht aber bei jedem Tastendruck alle Zeilen (`swapRows`: `setRows` + `repaintHard()`) und stellt Fokus und
-  Cursor von Hand wieder her. Möglich wäre: nur die geänderten Zellen mit `updateCells()` neu zeichnen – dann
-  entfiele das Wiederherstellen. `SlidePictures` bleibt: Aussortieren zeichnet alle Kacheln neu (gemessen: 0 von
-  15 Kacheln bleiben, alle 15 Bilder bleiben dank Cache).
+- **Videoliste, wenn Zeilen kommen oder gehen:** Tippen, Fortschritt, Auswahl und Sperren zeichnen seit dem
+  01.12.2026 nur die geänderten Zellen neu (`video-table-model.ts`: `changedCells`; Eingabefelder werden an Ort und
+  Stelle angepasst, der Rest läuft über `updateCells()`). „Zeile hinzufügen“ und „Zeile entfernen“ bauen die Liste
+  weiter ganz neu (`swapRows`) und stellen Fokus und Cursor von Hand wieder her. Dafür bräuchte es in der Table ein
+  Einfügen/Entfernen, das die übrigen Zeilen behält (`appendRows` kann nur anhängen). `SlidePictures` bleibt:
+  Aussortieren zeichnet alle Kacheln neu (gemessen: 0 von 15 Kacheln bleiben, alle 15 Bilder bleiben dank Cache).
 - Videoliste: Pfeiltasten zwischen den Zeilen und `Entf` für „Zeile entfernen“ (heute: Tab und der Knopf je Zeile).
 - Die Liste der Zeilen überlebt keinen Neustart der App (nur der Zielordner wird gemerkt).
 - Windows und Linux: Code hinter `cfg`, aber nie gebaut oder gestartet.

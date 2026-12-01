@@ -31,26 +31,18 @@ import {
   TableOptionsIf,
 } from '@guiexpert/table';
 import { language } from '../../core/i18n/i18n';
-import { StatusKind } from './videos-logic';
+import {
+  changedCells,
+  COLUMNS,
+  EditField,
+  isEditField,
+  TableView,
+  VideoTableRow,
+} from './video-table-model';
+import { STATUS_KINDS } from './videos-logic';
 import { VIDEOS_TEXTS } from './videos-texts';
 
-/** One row as the table shows it – texts only, built by the list. */
-export interface VideoTableRow {
-  readonly id: string;
-  readonly n: number;
-  readonly url: string;
-  /** The source is a file the user picked: its text is shown, not typed over. */
-  readonly file: boolean;
-  readonly targetName: string;
-  readonly duration: string;
-  readonly title: string;
-  readonly status: string;
-  readonly kind: StatusKind;
-  /** 0–100, -1 = busy without a number, `null` = no bar. */
-  readonly percent: number | null;
-}
-
-export type EditField = 'url' | 'targetName';
+export type { EditField, VideoTableRow } from './video-table-model';
 
 const ROW_HEIGHT = 34;
 const px = (v: number) => new Size(v, 'px');
@@ -61,9 +53,20 @@ function rowAt(areaModel: AreaModelIf, rowIndex: number): VideoTableRow | undefi
 
 type Render = (cell: HTMLDivElement, row: VideoTableRow, dom: DomServiceIf) => void;
 
-/** A renderer from a function: text nodes and attributes only – never markup from data. */
+const SELECTED = 'kn-row-selected';
+
+/**
+ * A renderer from a function: text nodes and attributes only – never markup from data.
+ *
+ * The table hands a cell that is drawn again (`updateCells`) the same `<div>`, emptied but
+ * with its classes and attributes. So whatever a renderer puts on the cell itself, it sets
+ * **or takes away** – never only adds.
+ */
 class Cell implements CellRendererIf {
-  constructor(private readonly draw: Render) {}
+  constructor(
+    private readonly draw: Render,
+    private readonly selected: () => string | null,
+  ) {}
 
   render(
     cellDiv: HTMLDivElement,
@@ -76,6 +79,7 @@ class Cell implements CellRendererIf {
   ): RendererCleanupFnType | undefined {
     const row = rowAt(areaModel, rowIndex);
     dom.addClass(cellDiv, 'kn-cell');
+    cellDiv.classList.toggle(SELECTED, !!row && row.id === this.selected());
     if (row) {
       this.draw(cellDiv, row, dom);
     }
@@ -83,14 +87,54 @@ class Cell implements CellRendererIf {
   }
 }
 
-function text(dom: DomServiceIf, parent: HTMLElement, value: string, title = value): void {
+function text(dom: DomServiceIf, parent: HTMLElement, value: string): void {
   dom.appendChild(parent, dom.createText(value));
-  if (title) {
-    dom.setAttribute(parent, 'title', title);
+  if (value) {
+    dom.setAttribute(parent, 'title', value);
+  } else {
+    parent.removeAttribute('title');
   }
 }
 
-/** An editable cell: a plain text input that is always there. */
+/**
+ * What an input shows of its row – for a new input and for one that is on the screen already.
+ * The text is only written when the input shows another one (a suggested name, a pasted
+ * list): the input that is typed in says what the row says, so its caret is never touched –
+ * and where the text does change under the caret, the caret stays where it was.
+ */
+export function fillInput(
+  el: HTMLInputElement,
+  row: VideoTableRow,
+  field: EditField,
+  locked: boolean,
+): void {
+  const value = field === 'url' ? row.url : row.targetName;
+  if (el.value !== value) {
+    const caret = document.activeElement === el ? [el.selectionStart, el.selectionEnd] : null;
+    el.value = value;
+    if (caret) {
+      el.setSelectionRange(caret[0], caret[1]);
+    }
+  }
+  const file = field === 'url' && row.file;
+  el.readOnly = locked || file;
+  el.dataset['row'] = row.id;
+  el.dataset['field'] = field;
+  el.setAttribute(
+    'aria-label',
+    field === 'url' ? VIDEOS_TEXTS.urlOf(row.n) : VIDEOS_TEXTS.nameOf(row.n),
+  );
+  // a file the user picked: a long path – its end (the file name) tells files apart
+  el.classList.toggle('kn-input-file', file);
+  const title = file ? row.url : field === 'url' ? row.title : '';
+  if (title) {
+    el.title = title;
+  } else {
+    el.removeAttribute('title');
+  }
+}
+
+/** An editable cell: a plain text input that is there as long as its row is in view. */
 function inputCell(field: EditField, locked: () => boolean): Render {
   return (cell, row, dom) => {
     const el = dom.createElement<HTMLInputElement>('input');
@@ -98,22 +142,10 @@ function inputCell(field: EditField, locked: () => boolean): Render {
     el.spellcheck = false;
     el.autocomplete = 'off';
     el.className = 'kn-input';
-    el.value = field === 'url' ? row.url : row.targetName;
-    el.readOnly = locked() || (field === 'url' && row.file);
-    el.dataset['row'] = row.id;
-    el.dataset['field'] = field;
-    el.setAttribute(
-      'aria-label',
-      field === 'url' ? VIDEOS_TEXTS.urlOf(row.n) : VIDEOS_TEXTS.nameOf(row.n),
-    );
+    fillInput(el, row, field, locked());
     if (field === 'url' && row.file) {
-      // a long path: its end (the file name) is what tells files apart
-      el.title = row.url;
-      el.classList.add('kn-input-file');
       // once it is laid out: show the end of the path
       requestAnimationFrame(() => (el.scrollLeft = el.scrollWidth));
-    } else if (field === 'url' && row.title) {
-      el.title = row.title;
     }
     // typing belongs to the input – not to the keys of the table
     el.addEventListener('keydown', (evt) => {
@@ -127,7 +159,9 @@ function inputCell(field: EditField, locked: () => boolean): Render {
 }
 
 const statusCell: Render = (cell, row, dom) => {
-  dom.addClass(cell, `kn-status-${row.kind}`);
+  for (const kind of STATUS_KINDS) {
+    cell.classList.toggle(`kn-status-${kind}`, kind === row.kind);
+  }
   text(dom, cell, row.status);
 };
 
@@ -177,33 +211,38 @@ function removeCell(locked: () => boolean): Render {
   };
 }
 
+/**
+ * The rows of the list. They are replaced as a whole, never written into: `updateCells` asks
+ * the table to draw a cell again, the value it carries is not used.
+ */
 class BodyModel extends AreaModelObjectArrayWithColumndefs<VideoTableRow> {
-  constructor(
-    columnDefs: ColumnDefIf[],
-    private readonly selected: () => string | null,
-  ) {
+  constructor(columnDefs: ColumnDefIf[]) {
     super('body', [], columnDefs, ROW_HEIGHT);
   }
 
-  override getCustomClassesAt(rowIndex: number, columnIndex: number): string[] {
-    const row = this.getRowByIndex(rowIndex) as VideoTableRow | undefined;
-    if (row === undefined) {
-      return []; // never ask the core for a missing row
-    }
-    const classes = super.getCustomClassesAt(rowIndex, columnIndex);
-    if (row.id === this.selected()) {
-      classes.push('kn-row-selected');
-    }
-    return classes;
+  /**
+   * Other row objects for the same rows (same ids, same order) – without telling the table,
+   * which would build every cell again. The caller draws the cells that changed.
+   */
+  swap(rows: readonly VideoTableRow[]): void {
+    this.setRows([...rows]);
+  }
+
+  override setValue(): boolean {
+    return true;
   }
 }
 
 /**
  * The list of videos as a GuiExpert Table: # | URL | target name | duration | stage |
  * progress | remove. "URL" and "target name" are editable cells – plain inputs the cell
- * renderer puts there, so typing, pasting and Tab work as in any form. Rows are swapped in
- * with `setRows`; a repaint rebuilds the cells, so the input that had the focus gets it back
- * with its caret (and nothing is repainted while a text is being composed).
+ * renderer puts there, so typing, pasting and Tab work as in any form.
+ *
+ * Only what changed is drawn again (`video-table-model.ts` says which cells): an input is
+ * adjusted where it stands, the other cells go through `updateCells`. So typing, a step of
+ * the progress or another selected row build no input again – focus and caret simply stay.
+ * Rows that come, go or change places draw the table as a whole; then the input (or button)
+ * that had the focus gets it back. Nothing is drawn while a text is being composed.
  */
 @Component({
   selector: 'app-video-table',
@@ -237,6 +276,8 @@ export class VideoTable {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private composing = false;
   private stale = false;
+  /** What the table shows now, and which table that is (a new language builds a new one). */
+  private shown: { readonly api: TableApi; readonly view: TableView } | null = null;
 
   /** A new language means new header texts – and so a new table. */
   protected readonly model = computed(() => {
@@ -265,22 +306,25 @@ export class VideoTable {
     });
     effect(() => {
       const api = this.api();
-      const rows = this.rows();
-      this.selectedId();
-      this.locked();
+      const view = this.view();
       if (api) {
-        untracked(() => this.swapRows(api, rows));
+        untracked(() => this.show(api, view));
       }
     });
   }
 
-  private build(): { model: TableModelIf; options: TableOptionsIf } {
+  private view(): TableView {
+    return { rows: this.rows(), selectedId: this.selectedId(), locked: this.locked() };
+  }
+
+  private build(): { model: TableModelIf; options: TableOptionsIf; body: BodyModel } {
     const t = VIDEOS_TEXTS;
     const start = ['ge-table-text-align-start'];
     const end = ['ge-table-text-align-end'];
     const locked = () => this.locked();
+    const selected = () => this.selectedId();
     const col = (
-      property: string,
+      property: (typeof COLUMNS)[number],
       headerLabel: string,
       width: Size,
       draw: Render,
@@ -292,10 +336,11 @@ export class VideoTable {
         headerLabel,
         width,
         minWidth,
-        bodyRenderer: new Cell(draw),
+        bodyRenderer: new Cell(draw, selected),
         headerClasses: classes,
         bodyClasses: classes,
       });
+    // the order of `COLUMNS`: a cell is named by its index there
     const columnDefs = [
       col('n', t.colNumber, px(44), (c, r, d) => text(d, c, String(r.n)), end),
       col('url', t.colUrl, new Size(3, 'weight'), inputCell('url', locked), start, px(220)),
@@ -324,13 +369,13 @@ export class VideoTable {
       getSelectionModel: () => new SelectionModel('none', 'single'),
       overlayOptions: { noRowsText: t.noRows, loadingText: '…', loadingDelayInMs: 150 },
     };
-    const body = new BodyModel(columnDefs, () => this.selectedId());
+    const body = new BodyModel(columnDefs);
     const model = TableFactory.createTableModel({
       bodyAreaModel: body,
       columnDefs,
       tableOptions: options,
     });
-    return { model, options };
+    return { model, options, body };
   }
 
   /** What happens inside the cells arrives here: typing, the remove button, the focus. */
@@ -366,7 +411,7 @@ export class VideoTable {
       const api = this.api();
       if (!this.composing && this.stale && api) {
         this.stale = false;
-        this.swapRows(api, this.rows());
+        this.show(api, this.view());
       }
     };
     const events: [string, (evt: Event) => void][] = [
@@ -382,12 +427,58 @@ export class VideoTable {
     );
   }
 
-  /** New rows; the input (or button) that had the focus gets it back, with its caret. */
-  private swapRows(api: TableApi, rows: readonly VideoTableRow[]): void {
+  /** Brings the table to `view`: the cells that changed, or – if rows came or went – all. */
+  private show(api: TableApi, view: TableView): void {
     if (this.composing) {
       this.stale = true;
       return;
     }
+    const changes = changedCells(this.shown?.api === api ? this.shown.view : null, view);
+    this.shown = { api, view };
+    if (changes === 'all') {
+      this.swapRows(api, view.rows);
+      return;
+    }
+    if (!changes.length) {
+      return;
+    }
+    // the renderers read the row from the model: a row that scrolls into view is drawn right
+    this.model().body.swap(view.rows);
+    const el = this.host.nativeElement;
+    const inputs = [...el.querySelectorAll<HTMLInputElement>('input[data-field]')];
+    const drawn = changes.filter((change) => {
+      if (!isEditField(change.column)) {
+        return true;
+      }
+      const row = view.rows[change.rowIndex];
+      const field = change.column;
+      // not in view: nothing to adjust, the renderer builds it from the model
+      const input = inputs.find((i) => i.dataset['row'] === row.id && i.dataset['field'] === field);
+      if (input) {
+        fillInput(input, row, field, view.locked);
+        input.parentElement?.classList.toggle(SELECTED, row.id === view.selectedId);
+      }
+      return false;
+    });
+    if (drawn.length) {
+      api.updateCells(
+        drawn.map((change) => ({
+          area: 'body' as const,
+          rowIndex: change.rowIndex,
+          columnIndex: COLUMNS.indexOf(change.column),
+          value: null,
+          cssClasses: {},
+        })),
+      );
+    }
+  }
+
+  /**
+   * Rows came, went or changed places (or the table is new): every cell is built again. The
+   * input (or button) that had the focus gets it back, with its caret – a click on "Add row"
+   * leaves the focus where it was.
+   */
+  private swapRows(api: TableApi, rows: readonly VideoTableRow[]): void {
     const el = this.host.nativeElement;
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && el.contains(active) ? active : null;
