@@ -24,7 +24,8 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   dem alten Stand fremde Videos über die CLI verarbeitet hat, kann in `ai/*.request.md` der Ordner nach Zeilen
   mit `@/` suchen. Nach jedem Update der CLI neu messen: `cargo test real_mention -- --ignored --nocapture`.
 - **Release 0.2.0** (Prompt 006): vorbereitet – Version gesetzt, `.dmg` baut, Notizen mit `pnpm release:notes`.
-  Tag `v0.2.0` und GitHub-Release sind Marcs Schritt (`docs/release.md`). Vorher: die CI-Vorlagen einschalten?
+  Der Tag `v0.2.0` steht (auf `b12c80d`, 01.12.2026). Offen: der GitHub-Release mit den Paketen
+  (`docs/release.md`) – von Hand mit dem lokalen `.dmg` oder über die CI-Vorlagen, wenn sie eingeschaltet sind.
 - **GuiExpert Table 1.1.120** liegt nicht auf npm: Der Lauf „Publish to npm“ scheiterte am 01.12.2026 an einem
   Browser-Test (`mouse-press-lost.realmouse.browser.spec.ts:540`, derselbe Test fiel schon bei 1.1.119 einmal auf
   macOS durch). Nach dem Veröffentlichen: beide Pakete auf 1.1.120/22.1.120 heben, `SlidePictures` entfernen

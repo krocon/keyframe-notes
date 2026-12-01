@@ -15,7 +15,7 @@
 
 - **Prompt 006 (Pakete und Release) ist umgesetzt** (`prompts/done/006-pakete-und-release*.md`): Version 0.2.0,
   eigenes Icon, Bundle-Ziele für macOS/Windows/Linux, `THIRD-PARTY-NOTICES.txt`, CI-Vorlagen unter `docs/ci/`,
-  `docs/release.md`. Gebaut und angesehen: `.app`/`.dmg` auf Marcs Mac. **Nichts ist getaggt oder veröffentlicht.**
+  `docs/release.md`. Gebaut und angesehen: `.app`/`.dmg` auf Marcs Mac. **Getaggt:** `v0.2.0` (auf Marcs Ja vom 01.12.2026). **Kein GitHub-Release, nichts veröffentlicht.**
 - **Prompt 005 (Bildsprache per KI) ist umgesetzt** (`prompts/done/005-bildsprache*.md`): zwei Stufen, die Bilder
   an die KI schicken – `slideReview` (Art und wichtige Seiten je Slide, Antwort = streng geparstes JSON) und
   `visualStyle` (`visual-style.md`). Die Claude-CLI bekommt Bilder über `--input-format stream-json`. Am Testvideo

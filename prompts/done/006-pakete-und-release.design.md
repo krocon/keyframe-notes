@@ -63,4 +63,8 @@
 - [x] Doku (`README` „Installation“, `docs/release.md`, `docs/ci/README.md`, `docs/architecture.md` A16,
       `CLAUDE.md`, `TODO.md`), `pnpm check` grün mit `notices:check`. Kein eigenes Review: keine neue Logik in der
       App – Skripte mit Tests, Konfiguration, Doku; die Skripte sind in Files and Folders im Einsatz.
-- [ ] **Tag `v0.2.0` und GitHub-Release: Marcs Schritt** (`docs/release.md`, Checkliste).
+- [x] Tag `v0.2.0` (annotiert, auf `b12c80d`) auf Marcs Ja vom 01.12.2026 angelegt und gepusht. Kein Workflow ist
+      aktiv, also baut der Tag nichts.
+- [ ] **GitHub-Release: Marcs Schritt** (`docs/release.md`, Checkliste). Notizen für diesen ersten Tag:
+      `node scripts/release-notes.mjs <erster Commit> v0.2.0` (ohne älteren Tag nimmt das Skript sonst „seit dem
+      letzten Tag“ – und der ist jetzt `v0.2.0` selbst).
