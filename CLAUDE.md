@@ -15,7 +15,7 @@
 
 - **Prompt 001, Phase 1a (Gerüst) ist fertig:** Fenster mit Titel, Version und dem Status der externen Werkzeuge
   (yt-dlp, ffmpeg, JavaScript-Laufzeit: gefunden?, Version, Pfad, durchsuchte Ordner). `pnpm check` ist grün.
-- **Phase 1b (Design-Dokument)** liegt auf dem Branch `feat/durchstich`:
+- **Phase 1b (Design-Dokument)** liegt auf dem Branch `feat/durchstich` (Messungen am Testvideo, Verträge):
   `prompts/001-projekt-und-durchstich.design.md`. Vor Phase 2 braucht es Marcs Freigabe.
 - Noch nicht gebaut: Liste der Videos, Pipeline, Einstellungen, KI-Stufen – alles Inhalt von Prompt 001 ab Phase 2.
 - Weiterentwicklung über **Feature-Prompts** in `prompts/` (Index und Reihenfolge: `prompts/README.md`, gemeinsame
