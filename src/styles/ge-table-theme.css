@@ -1,0 +1,40 @@
+/*
+ * The bridge between our tokens and the GuiExpert Table – the only place that names
+ * `--ge-table-*`. (The idea is taken from Files and Folders, `styles/ge-table-theme.css`.)
+ */
+:root {
+  --ge-table-bg: var(--color-surface);
+  --ge-table-border: var(--color-border);
+  --ge-table-header-west-bg: var(--color-surface-raised);
+  --ge-table-header-center-bg: var(--color-surface-raised);
+  --ge-table-header-east-bg: var(--color-surface-raised);
+  --ge-table-header-west-text: var(--color-muted);
+  --ge-table-header-center-text: var(--color-muted);
+  --ge-table-header-east-text: var(--color-muted);
+  --ge-table-header-west-horizontal-border: var(--color-border);
+  --ge-table-header-center-horizontal-border: var(--color-border);
+  --ge-table-header-east-horizontal-border: var(--color-border);
+  --ge-table-header-west-vertical-border: transparent;
+  --ge-table-header-center-vertical-border: transparent;
+  --ge-table-header-east-vertical-border: transparent;
+  --ge-table-body-west-bg: var(--color-surface);
+  --ge-table-body-center-bg: var(--color-surface);
+  --ge-table-body-east-bg: var(--color-surface);
+  --ge-table-body-west-text: var(--color-text);
+  --ge-table-body-center-text: var(--color-text);
+  --ge-table-body-east-text: var(--color-text);
+  --ge-table-row-even-bg: var(--color-surface);
+  --ge-table-row-odd-bg: var(--color-surface);
+  --ge-table-hover-row-bg: var(--color-row-hover);
+  --ge-table-focus-border: transparent;
+  --ge-table-focus-outline-color: var(--color-focus);
+  --ge-table-overlay-bg: transparent;
+  --ge-table-overlay-content-bg: transparent;
+  --ge-table-overlay-color: var(--color-muted);
+  --ge-table-spinner-color: var(--color-accent);
+  --ge-table-spinner-track-color: var(--color-border);
+}
+
+guiexpert-table-signal {
+  font-size: var(--font-size-sm);
+}

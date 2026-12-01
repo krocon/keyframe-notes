@@ -1,0 +1,73 @@
+/** Rust `settings::AiProviderKind` – keep in sync by hand. */
+export type AiProviderKind = 'off' | 'anthropic' | 'claudeCli';
+export type AiLanguage = 'video' | 'de' | 'en';
+export type UiLanguage = 'system' | 'en' | 'de';
+
+export const MAX_HEIGHTS = [2160, 1440, 1080, 720, 480] as const;
+/** The models the dialog offers (`ai.model` takes any model id). */
+export const MODELS = [
+  'claude-opus-5-5',
+  'claude-sonnet-5-5',
+  'claude-haiku-5-5',
+  'claude-fable-5-2',
+] as const;
+
+/** Rust `slides::SlideParams`. */
+export interface SlideSettings {
+  readonly changeThreshold: number;
+  readonly minDwellSeconds: number;
+  readonly sameThreshold: number;
+  readonly mergeGrowing: boolean;
+  readonly max: number;
+}
+
+/** Rust `settings::Settings`. */
+export interface Settings {
+  readonly target: { readonly dir: string };
+  readonly tools: {
+    readonly ytDlpPath: string;
+    readonly ffmpegPath: string;
+    readonly jsRuntimePath: string;
+  };
+  readonly download: { readonly maxHeight: number };
+  readonly slides: SlideSettings;
+  readonly ai: {
+    readonly provider: AiProviderKind;
+    readonly model: string;
+    readonly language: AiLanguage;
+    readonly images: boolean;
+    readonly fallbacks: boolean;
+    readonly consent: readonly AiProviderKind[];
+  };
+  readonly ui: { readonly language: UiLanguage };
+}
+
+/** Rust `settings::SettingsFile`. */
+export interface SettingsFile {
+  readonly settings: Settings;
+  /** `invalid`, `tooLarge`, `newer`, or the name of a section that was reset. */
+  readonly problems: readonly string[];
+}
+
+/** The defaults of Rust – what the window shows before the settings are read. */
+export const DEFAULT_SETTINGS: Settings = {
+  target: { dir: '' },
+  tools: { ytDlpPath: '', ffmpegPath: '', jsRuntimePath: '' },
+  download: { maxHeight: 1080 },
+  slides: {
+    changeThreshold: 10,
+    minDwellSeconds: 2,
+    sameThreshold: 10,
+    mergeGrowing: true,
+    max: 200,
+  },
+  ai: {
+    provider: 'off',
+    model: 'claude-opus-5-5',
+    language: 'video',
+    images: true,
+    fallbacks: true,
+    consent: [],
+  },
+  ui: { language: 'system' },
+};

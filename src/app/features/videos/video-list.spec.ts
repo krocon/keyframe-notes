@@ -1,0 +1,121 @@
+import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { JobsApi } from '../../core/jobs/jobs-api';
+import { ClipboardApi } from '../../core/os/clipboard';
+import { ResultsApi } from '../../core/results/results-api';
+import { SettingsApi } from '../../core/settings/settings-api';
+import { DEFAULT_SETTINGS } from '../../core/settings/settings.models';
+import { SettingsStore } from '../../core/settings/settings.store';
+import { ToolsApi } from '../../core/tools/tools-api';
+import { ToolsStore } from '../../core/tools/tools.store';
+import { FakeClipboardApi } from '../../../testing/fake-clipboard-api';
+import { FakeJobsApi } from '../../../testing/fake-jobs-api';
+import { FakeResultsApi } from '../../../testing/fake-results-api';
+import { FakeSettingsApi } from '../../../testing/fake-settings-api';
+import { FakeToolsApi, report } from '../../../testing/fake-tools-api';
+import { VideoList } from './video-list';
+import { VideoTable } from './video-table';
+import { VideosStore } from './videos.store';
+
+describe('VideoList', () => {
+  let jobs: FakeJobsApi;
+  let fixture: ComponentFixture<VideoList>;
+  let el: HTMLElement;
+  let store: VideosStore;
+
+  const tick = () => new Promise<void>((r) => setTimeout(r));
+  const button = (text: string) =>
+    [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes(text),
+    ) as HTMLButtonElement;
+
+  beforeEach(async () => {
+    jobs = new FakeJobsApi();
+    const settings = new FakeSettingsApi();
+    settings.file = {
+      settings: { ...DEFAULT_SETTINGS, target: { dir: '/target ü' } },
+      problems: [],
+    };
+    const tools = new FakeToolsApi();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: JobsApi, useValue: jobs },
+        { provide: ClipboardApi, useValue: new FakeClipboardApi() },
+        { provide: SettingsApi, useValue: settings },
+        { provide: ResultsApi, useValue: new FakeResultsApi() },
+        { provide: ToolsApi, useValue: tools },
+      ],
+    });
+    // the table itself draws on a canvas-like grid that jsdom cannot lay out: a stub stands in
+    TestBed.overrideComponent(VideoList, {
+      remove: { imports: [VideoTable] },
+      add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+    });
+    await TestBed.inject(SettingsStore).load();
+    const refreshed = TestBed.inject(ToolsStore).refresh();
+    tools.calls[0].resolve(report());
+    await refreshed;
+    store = TestBed.inject(VideosStore);
+    fixture = TestBed.createComponent(VideoList);
+    el = fixture.nativeElement as HTMLElement;
+    await fixture.whenStable();
+  });
+
+  it('shows the target folder as text and what can be done', () => {
+    expect((el.querySelector('#kn-target') as HTMLInputElement).value).toBe('/target ü');
+    expect(button('Start').disabled).toBe(true);
+    expect(button('Cancel').disabled).toBe(true);
+    expect(button('Suggest names').disabled).toBe(true);
+    expect(button('Add row').disabled).toBe(false);
+    expect(el.querySelector('[role=status]')?.textContent).toContain('0 videos');
+  });
+
+  it('enables Start for a good row, locks the list while it runs and offers Cancel', async () => {
+    const id = store.rows()[0].id;
+    store.setUrl(id, 'https://a.example');
+    store.setName(id, 'name');
+    jobs.answer();
+    await tick();
+    await fixture.whenStable();
+    expect(el.querySelector('[role=status]')?.textContent).toContain('1 video');
+    expect(button('Start').disabled).toBe(false);
+    button('Start').click();
+    await tick();
+    await fixture.whenStable();
+    expect(jobs.started).toHaveLength(1);
+    expect(button('Start').disabled).toBe(true);
+    expect(button('Cancel').disabled).toBe(false);
+    expect(button('Add row').disabled).toBe(true);
+    button('Cancel').click();
+    await tick();
+    expect(jobs.cancelled).toEqual([1]);
+    jobs.emit({ type: 'done', state: 'cancelled' });
+    await fixture.whenStable();
+    expect(el.querySelector('[role=status]')?.textContent).toContain(
+      'A new start goes on where it stopped',
+    );
+    // the row is still fine: a new start goes on
+    expect(button('Start').disabled).toBe(false);
+    expect(button('Add row').disabled).toBe(false);
+  });
+
+  it('counts invalid rows and starts with Mod+Enter', async () => {
+    const id = store.rows()[0].id;
+    store.setUrl(id, 'x');
+    jobs.answer({ [id]: { ok: false, url: null, urlReason: 'invalid' } });
+    await tick();
+    await fixture.whenStable();
+    expect(el.querySelector('[role=status]')?.textContent).toContain('1 video · 1 invalid');
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+    await tick();
+    expect(jobs.started).toHaveLength(0);
+    store.setUrl(id, 'https://a.example');
+    store.setName(id, 'n');
+    jobs.answer();
+    await tick();
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    await tick();
+    expect(jobs.started).toHaveLength(1);
+  });
+});

@@ -1,4 +1,5 @@
 @import './assets/font-awesome-4.5.0/css/font-awesome.min.css';
+@import './styles/ge-table-theme.css';
 
 /*
  * Design tokens. Components use these variables instead of literal values; a new token is
@@ -22,6 +23,14 @@
   --color-danger-text: #7d1720;
   --color-ok: #1f7a43;
   --color-warning: #8a5a00;
+
+  --color-row-hover: #eef3fc;
+  --color-row-selected: #dde6f7;
+  --color-input-bg: var(--color-surface);
+  --color-input-text: var(--color-text);
+  --color-input-border: var(--color-border);
+  --color-backdrop: rgb(0 0 0 / 25%);
+  --shadow-popup: 0 4px 16px rgb(0 0 0 / 18%);
 
   --color-button-bg: var(--color-surface);
   --color-button-text: var(--color-text);
@@ -60,6 +69,10 @@
     --color-danger-text: #ffc9cd;
     --color-ok: #5fcf80;
     --color-warning: #f2c14e;
+    --color-row-hover: #262d3b;
+    --color-row-selected: #2a3240;
+    --color-backdrop: rgb(0 0 0 / 50%);
+    --shadow-popup: 0 4px 16px rgb(0 0 0 / 55%);
   }
 }
 
@@ -104,6 +117,28 @@ body {
   &:disabled {
     opacity: 0.55;
     cursor: default;
+  }
+}
+
+.btn-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+/* Single-line fields and selects in forms and dialogs. */
+.field {
+  height: var(--control-height);
+  padding: 0 var(--spacing-2);
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-input-bg);
+  color: var(--color-input-text);
+  font: inherit;
+
+  &:read-only,
+  &:disabled {
+    color: var(--color-muted);
   }
 }
 

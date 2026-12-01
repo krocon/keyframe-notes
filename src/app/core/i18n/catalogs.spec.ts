@@ -3,15 +3,26 @@ import { CATALOGS, setLanguage } from './i18n';
 import '../../app-texts';
 import '../error/app-error-texts';
 import '../../features/tool-status/tool-status-texts';
+import '../../features/videos/videos-texts';
 
 /**
  * Every catalog (`*-texts.ts`) must be imported above – a new one is added here, so its
  * German part is checked. Taken from Files and Folders (design 015).
  */
-const CATALOG_COUNT = 3;
+const CATALOG_COUNT = 4;
 
 /** Same in both languages on purpose (names, symbols, technical terms). */
-const SAME = new Set(['Keyframe Notes', 'yt-dlp', 'ffmpeg']);
+const SAME = new Set([
+  'Keyframe Notes',
+  'yt-dlp',
+  'ffmpeg',
+  'Videos',
+  'Start',
+  'URL',
+  'Download',
+  'Slides',
+  '#',
+]);
 
 const SAMPLE_ARGS: unknown[] = [2, 'x', 3, 4];
 

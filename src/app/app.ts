@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { AboutApi } from './core/about/about-api';
-import { setLanguage, systemLanguage } from './core/i18n/i18n';
+import { SettingsStore } from './core/settings/settings.store';
 import { APP_TEXTS } from './app-texts';
 import { ToolStatus } from './features/tool-status/tool-status';
+import { VideoList } from './features/videos/video-list';
 
-/** The window: title line and – for now – the status of the external tools (prompt 001, phase 1a). */
+/** The window: title line, the list of videos and the status of the external tools. */
 @Component({
   selector: 'app-root',
-  imports: [ToolStatus],
+  imports: [ToolStatus, VideoList],
   template: `
     <header class="title">
       <h1>{{ t.title }}</h1>
@@ -16,6 +17,7 @@ import { ToolStatus } from './features/tool-status/tool-status';
       }
     </header>
     <main class="content">
+      <app-video-list class="videos" />
       <app-tool-status />
     </main>
   `,
@@ -27,7 +29,8 @@ export class App {
   protected readonly version = signal<string | null>(null);
 
   constructor() {
-    setLanguage(systemLanguage());
+    // the settings bring the language and the target folder
+    void inject(SettingsStore).load();
     inject(AboutApi)
       .getAppInfo()
       .then((info) => this.version.set(info.version))

@@ -1,0 +1,127 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { clock, rowPercent, rowStatus } from './videos-logic';
+import { VIDEOS_TEXTS } from './videos-texts';
+import { VideosStore } from './videos.store';
+import { EditField, VideoTable, VideoTableRow } from './video-table';
+
+/**
+ * The upper part of the window: the target folder, the list of videos and the buttons that
+ * start something. Only "Suggest names" and "Start" go to the network.
+ */
+@Component({
+  selector: 'app-video-list',
+  imports: [VideoTable],
+  template: `
+    <div class="target">
+      <label for="kn-target">{{ t.target }}</label>
+      <input
+        id="kn-target"
+        class="field path"
+        type="text"
+        readonly
+        [value]="store.targetDir()"
+        [placeholder]="t.targetPlaceholder"
+      />
+      <button type="button" class="btn" [disabled]="store.busy()" (click)="store.pickTarget()">
+        {{ t.choose }}
+      </button>
+    </div>
+
+    <div class="bar">
+      <h2>{{ t.heading }}</h2>
+      <span class="spacer"></span>
+      <button type="button" class="btn" [disabled]="store.processing()" (click)="store.addRow()">
+        <i class="fa fa-plus" aria-hidden="true"></i> {{ t.addRow }}
+      </button>
+      <button type="button" class="btn" [disabled]="store.processing()" (click)="store.paste()">
+        <i class="fa fa-clipboard" aria-hidden="true"></i> {{ t.paste }}
+      </button>
+      <button
+        type="button"
+        class="btn"
+        [disabled]="!store.canSuggest()"
+        (click)="store.suggestNames()"
+      >
+        <i class="fa fa-magic" aria-hidden="true"></i> {{ t.suggest }}
+      </button>
+    </div>
+
+    <app-video-table
+      [rows]="rows()"
+      [selectedId]="store.selectedId()"
+      [locked]="store.processing()"
+      (edit)="onEdit($event)"
+      (remove)="store.removeRow($event)"
+      (selectRow)="store.select($event)"
+    />
+
+    <div class="foot">
+      <span class="status" role="status" aria-live="polite">
+        {{ t.summary(store.counts().videos, store.counts().invalid) }}
+        @if (store.message() ?? store.startHint(); as message) {
+          <span class="message">· {{ message }}</span>
+        }
+      </span>
+      <span class="spacer"></span>
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="!store.canStart()"
+        (click)="store.start()"
+      >
+        <i class="fa fa-play" aria-hidden="true"></i> {{ t.start }}
+      </button>
+      <button type="button" class="btn" [disabled]="!store.busy()" (click)="store.cancel()">
+        <i class="fa fa-stop" aria-hidden="true"></i> {{ t.cancel }}
+      </button>
+      <button
+        type="button"
+        class="btn"
+        [disabled]="store.targetDir() === ''"
+        (click)="store.showFolder()"
+      >
+        <i class="fa fa-folder-open-o" aria-hidden="true"></i> {{ t.showFolder }}
+      </button>
+    </div>
+  `,
+  styleUrl: './video-list.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(keydown)': 'onKey($event)' },
+})
+export class VideoList {
+  protected readonly store = inject(VideosStore);
+  protected readonly t = VIDEOS_TEXTS;
+
+  protected readonly rows = computed<readonly VideoTableRow[]>(() =>
+    this.store.rows().map((row, i) => {
+      const status = rowStatus(row);
+      return {
+        id: row.id,
+        n: i + 1,
+        url: row.url,
+        targetName: row.targetName,
+        duration: clock(row.durationSeconds),
+        title: row.title ?? '',
+        status: status.text,
+        kind: status.kind,
+        percent: rowPercent(row),
+      };
+    }),
+  );
+
+  protected onEdit(e: { id: string; field: EditField; value: string }): void {
+    if (e.field === 'url') {
+      this.store.setUrl(e.id, e.value);
+    } else {
+      this.store.setName(e.id, e.value);
+    }
+  }
+
+  /** `Mod+Enter` anywhere in the list = Start. */
+  protected onKey(evt: KeyboardEvent): void {
+    if (evt.key === 'Enter' && (evt.metaKey || evt.ctrlKey) && this.store.canStart()) {
+      evt.preventDefault();
+      void this.store.start();
+    }
+  }
+}

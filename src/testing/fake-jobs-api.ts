@@ -1,0 +1,62 @@
+import { JobsApi } from '../app/core/jobs/jobs-api';
+import { JobEvent, JobSpec, RowCheck, RowInput, UrlLines } from '../app/core/jobs/jobs.models';
+
+export function okCheck(id: string, over: Partial<RowCheck> = {}): RowCheck {
+  return {
+    id,
+    url: 'https://a.example/',
+    urlReason: null,
+    targetReason: null,
+    targetState: 'new',
+    ok: true,
+    ...over,
+  };
+}
+
+/**
+ * Test double for {@link JobsApi} – never import in production code. Checks wait until the
+ * test answers them (by call index), so tests decide the order of answers; a started job is
+ * driven with {@link emit}.
+ */
+export class FakeJobsApi extends JobsApi {
+  readonly checks: {
+    targetDir: string;
+    rows: readonly RowInput[];
+    resolve(r: RowCheck[]): void;
+    reject(e: unknown): void;
+  }[] = [];
+  readonly started: { spec: JobSpec; onEvent: (e: JobEvent) => void }[] = [];
+  readonly cancelled: number[] = [];
+  lines: UrlLines = { urls: [], skipped: 0 };
+  startError: unknown = null;
+
+  checkRows(targetDir: string, rows: readonly RowInput[]): Promise<RowCheck[]> {
+    return new Promise((resolve, reject) => this.checks.push({ targetDir, rows, resolve, reject }));
+  }
+
+  /** Answers the newest check: every row is fine unless `over` says otherwise. */
+  answer(over: Record<string, Partial<RowCheck>> = {}): void {
+    const c = this.checks[this.checks.length - 1];
+    c.resolve(c.rows.map((r) => okCheck(r.id, over[r.id])));
+  }
+
+  async parseUrlLines(): Promise<UrlLines> {
+    return this.lines;
+  }
+
+  async start(spec: JobSpec, onEvent: (e: JobEvent) => void): Promise<number> {
+    if (this.startError) {
+      throw this.startError;
+    }
+    this.started.push({ spec, onEvent });
+    return this.started.length;
+  }
+
+  emit(event: JobEvent, job = this.started.length - 1): void {
+    this.started[job].onEvent(event);
+  }
+
+  async cancel(jobId: number): Promise<void> {
+    this.cancelled.push(jobId);
+  }
+}

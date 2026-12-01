@@ -1,0 +1,54 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--spacing-2);
+}
+
+.target,
+.bar,
+.foot {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.target label {
+  font-weight: 600;
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.bar h2 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+
+.spacer {
+  flex: 1;
+}
+
+app-video-table {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  min-height: 9rem;
+}
+
+.status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-muted);
+}
+
+.message {
+  color: var(--color-text);
+}

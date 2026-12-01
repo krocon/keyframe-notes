@@ -398,4 +398,10 @@ Neue Abhängigkeiten (mit Begründung nach `docs/architecture.md`): `url`, `rfd`
       90 Slides, Spur `de-DE`. Abweichungen vom Entwurf: `ai.fallbacks` ist eine eigene Einstellung; die
       Fallbacks gehen nur an Modelle, die sie kennen (Opus 5.x, Sonnet 5.5, Fable 5.x); ein Nachbau-Prompt, der
       zehn Wörter des Sprechtexts am Stück wiederholt, wird verworfen (`ai_failed`).
-- [ ] Phase 3a · [ ] 3b · [ ] 4 · [ ] 5 · [ ] 6
+- [x] Phase 3a: Fassaden `SettingsApi`, `JobsApi`, `ResultsApi`, `ClipboardApi`; `SettingsStore`; `VideosStore`
+      mit reiner Logik `videos-logic.ts`; Videoliste als GuiExpert Table. **Abweichung:** Die editierbaren Zellen
+      „URL“ und „Targetname“ sind Eingabefelder, die der Zell-Renderer immer zeichnet – nicht der Editiermodus der
+      Table (`isEditable`/`startEditing`). Tippen, Einfügen und Tab arbeiten so wie in jedem Formular; nach einem
+      Neuzeichnen bekommt das Feld Fokus und Schreibmarke zurück. Im Browser mit nachgestelltem Backend geprüft.
+      45 Frontend-Tests grün.
+- [ ] Phase 3b · [ ] 4 · [ ] 5 · [ ] 6
