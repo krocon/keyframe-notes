@@ -786,6 +786,130 @@ fn the_programs_of_a_run_come_from_the_search() {
     );
 }
 
+/// `KN_E2E_PROVIDER=claudeCli` lets the local Claude CLI write the two AI texts.
+fn real_provider(tool_env: &[(String, String)]) -> Option<Arc<dyn AiProvider>> {
+    if std::env::var("KN_E2E_PROVIDER").as_deref() != Ok("claudeCli") {
+        return None;
+    }
+    let program = crate::tools::find_in(&crate::tools::path_dirs(tool_env), "claude")
+        .expect("the Claude CLI");
+    Some(Arc::new(crate::ai::claude_cli::ClaudeCli {
+        program,
+        model: Some("claude-opus-5-5".into()),
+        child_env: proc::child_env(tool_env),
+    }))
+}
+
+/// Cancels a real download after a few seconds: the programs are gone, no video is left
+/// under its final name, the manifest says so. `KN_E2E_TARGET=<folder> cargo test real_cancel
+/// -- --ignored --nocapture`.
+#[test]
+#[ignore = "needs yt-dlp, ffmpeg and the network"]
+fn real_cancel() {
+    let target = PathBuf::from(std::env::var("KN_E2E_TARGET").expect("KN_E2E_TARGET"));
+    let url = crate::urls::check_one("https://www.youtube.com/watch?v=nxG2eBmGImE").unwrap();
+    let tool_env = crate::tools::env::tool_env();
+    let report = crate::tools::report(
+        &crate::tools::ToolSettings::default(),
+        &crate::tools::path_dirs(&tool_env),
+        &tool_env,
+        crate::tools::today_days(),
+    );
+    let (programs, tool_versions) = programs_from(&report).unwrap();
+    let env = Env {
+        programs,
+        child_env: proc::child_env(&tool_env),
+        app_version: "0.1.0".into(),
+        tool_versions,
+        max_height: 1080,
+        slides: SlideParams::default(),
+        ai_language: AiLanguage::Video,
+        ai_images: false,
+        ai_model: "claude-opus-5-5".into(),
+        provider: None,
+        production_rules: String::new(),
+    };
+    let dir = target.join("real-cancel");
+    let _ = std::fs::remove_dir_all(&dir);
+    let cancel = Cancel::new();
+    let c2 = cancel.clone();
+    let d2 = dir.clone();
+    // cancel once a part file of the download is there
+    let watcher = std::thread::spawn(move || {
+        let until = Instant::now() + Duration::from_secs(120);
+        loop {
+            let part = std::fs::read_dir(&d2)
+                .map(|e| {
+                    e.filter_map(Result::ok)
+                        .any(|f| f.file_name().to_string_lossy().contains(".part"))
+                })
+                .unwrap_or(false);
+            if part || Instant::now() > until {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        c2.cancel();
+    });
+    let start = Instant::now();
+    let r = run_video(
+        &env,
+        &target,
+        "real-cancel",
+        &url,
+        &cancel,
+        &Seen::default(),
+    );
+    let took = start.elapsed();
+    watcher.join().unwrap();
+    println!(
+        "cancelled after {:.1}s: {:?}",
+        took.as_secs_f64(),
+        r.as_ref().map_err(|e| e.code)
+    );
+    assert_eq!(r.unwrap_err().code, AppErrorCode::Cancelled);
+    let left = files(&dir);
+    println!("left in the folder: {left:?}");
+    assert!(
+        !left.iter().any(|f| crate::ffmpeg::valid_video_file(f)),
+        "no video under its final name"
+    );
+    assert!(!left.contains(&".tmp".to_string()));
+    let m = manifest::load(&dir).unwrap().unwrap();
+    assert_eq!(m.stage(StageId::Probe).state, StageState::Done);
+    assert_eq!(m.stage(StageId::Download).state, StageState::Pending);
+    // nothing of ours is still running (a killed process may need a moment to vanish)
+    let ours = || -> Vec<String> {
+        let ps = std::process::Command::new("/bin/ps")
+            .args(["-Ao", "pid,ppid,pgid,stat,command"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&ps.stdout)
+            .lines()
+            .filter(|l| {
+                l.contains("nxG2eBmGImE")
+                    && !l.contains("cargo")
+                    && !l.contains("keyframe_notes_lib")
+            })
+            .map(|l| l.chars().take(150).collect())
+            .collect()
+    };
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let left = ours();
+        if left.is_empty() {
+            break;
+        }
+        println!("still there after {:.1}s: {left:#?}", took.as_secs_f64());
+        assert!(
+            Instant::now() < until,
+            "yt-dlp or ffmpeg survived the cancel"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
 /// The real programs and the network – not part of `pnpm check`:
 /// `KN_E2E_TARGET=<existing folder> [KN_E2E_URL=…] cargo test real_run -- --ignored --nocapture`.
 /// Writes `<folder>/real-run/`; a second run only reads the manifest.
@@ -814,8 +938,8 @@ fn real_run() {
         ai_language: AiLanguage::Video,
         ai_images: true,
         ai_model: "claude-opus-5-5".into(),
-        provider: None,
-        production_rules: String::new(),
+        provider: real_provider(&tool_env),
+        production_rules: "- Anrede: Du\n- Keine Emojis\n".into(),
     };
     let seen = Seen::default();
     let start = Instant::now();

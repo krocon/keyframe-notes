@@ -4,21 +4,28 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 
 ## 1. Wartet auf Marc
 
-- Nichts. Das Design 001 ist seit dem 01.12.2026 freigegeben (MIT bestätigt; `feat/durchstich` wird nach jeder
-  grünen Phase gepusht, `main` erst nach der Abnahme).
+- **Abnahme im echten Fenster** (Prompt 001, Phase 4): `pnpm tauri dev`, zwei URLs mit zwei Targetnamen, Start,
+  Abbrechen während Download und Slides, neuer Start, Ergebnis ansehen, Einstellungen, „Wählen…“ (nativer
+  Ordnerdialog), „Ordner zeigen“. Claude konnte das Fenster nicht bedienen (kein Zugriff, keine Bildschirmaufnahme);
+  geprüft sind die Oberfläche im Browser mit nachgestelltem Backend und die Pipeline mit den echten Programmen –
+  Stand je Kriterium: Design 001, „Stand der Akzeptanzkriterien“.
+- **Anbieter `anthropic`** mit einem echten API-Schlüssel einmal laufen lassen (Bilder, Fallbacks). Getestet ist er
+  gegen einen lokalen Testserver.
+- **Ein zweites Video mit klassischen, stehenden Folien** für die Slide-Schwellen (Design 001 §9).
+- `main` ist lokal einen Commit vor `origin/main` (Phase 1a); `feat/durchstich` ist gepusht. Merge nach der Abnahme.
 
-## 2. Prompt 001, noch offen
+## 2. Prompt 001, Reste
 
-- Phase 2 (Rust), 3 (Frontend), 4 (Ende-zu-Ende mit dem Testvideo), 5 (Doku), 6 (Abschlussprüfung).
-- Einstellungen `tools.*Path` an `commands::tool_status` anschließen (heute `ToolSettings::default()`).
+- Nach der Abnahme: Prompt und Design nach `prompts/done/` verschieben (`git mv`), Index anpassen.
+- Die Kennzahl „Slides“ zählt Sprecherbilder mit (Testvideo: etwa 6 von 90).
 
 ## 3. Später
 
-- **App-Icon:** `src-tauri/icons/source/app-icon.png` ist ein Platzhalter (mit ffmpeg gezeichnet). Echtes Icon,
-  Pakete je OS, Signierung, `THIRD-PARTY-NOTICES.txt` → Prompt 006.
+- **App-Icon:** `src-tauri/icons/source/app-icon.png` ist ein Platzhalter. Echtes Icon, Pakete je OS, Signierung,
+  `THIRD-PARTY-NOTICES.txt` (Font Awesome, editlicious, GuiExpert, Crates) → Prompt 006.
 - **`docs/themes.md`** stammt aus Files and Folders und beschreibt dessen Farbschemata. Hier gibt es bisher nur
   hell/dunkel nach dem System (`src/styles.css`). Entscheiden: Schemata übernehmen (eigener Prompt) oder die Datei
   entfernen.
-- **pnpm:** Der Prompt nennt 10.28.0; über `/opt/homebrew/bin` läuft 10.20.0, das sich wegen `packageManager` selbst
-  auf 10.28.0 umstellt. Kein Handlungsbedarf, nur zur Einordnung.
+- Videoliste: Pfeiltasten zwischen den Zeilen und `Entf` für „Zeile entfernen“ (heute: Tab und der Knopf je Zeile).
+- Die Liste der Zeilen überlebt keinen Neustart der App (nur der Zielordner wird gemerkt).
 - Windows und Linux: Code hinter `cfg`, aber nie gebaut oder gestartet.

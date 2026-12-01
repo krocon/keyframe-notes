@@ -13,11 +13,12 @@
 
 ## 1. Stand
 
-- **Prompt 001, Phase 1a (Gerüst) ist fertig:** Fenster mit Titel, Version und dem Status der externen Werkzeuge
-  (yt-dlp, ffmpeg, JavaScript-Laufzeit: gefunden?, Version, Pfad, durchsuchte Ordner). `pnpm check` ist grün.
-- **Phase 1b (Design-Dokument)** liegt auf dem Branch `feat/durchstich` (Messungen am Testvideo, Verträge):
-  `prompts/001-projekt-und-durchstich.design.md`. Vor Phase 2 braucht es Marcs Freigabe.
-- Noch nicht gebaut: Liste der Videos, Pipeline, Einstellungen, KI-Stufen – alles Inhalt von Prompt 001 ab Phase 2.
+- **Prompt 001 (Projekt und erster Durchstich) ist umgesetzt** – Branch `feat/durchstich`, Design und Fortschritt:
+  `prompts/001-projekt-und-durchstich.design.md`. Die App nimmt mehrere YouTube-URLs mit je einem Targetnamen und
+  schreibt je Video einen Ordner: Video, Sprechtext (aus den YouTube-Untertiteln), Slides, Mitschrift, dazu die
+  KI-Anfragen bzw. – mit einem Anbieter – Zusammenfassung und Nachbau-Prompt.
+- **Offen aus 001:** die Abnahme im echten Fenster durch Marc (Phase 4, s. `TODO.md` §1) und der Lauf mit dem
+  Anbieter `anthropic` (braucht einen API-Schlüssel).
 - Weiterentwicklung über **Feature-Prompts** in `prompts/` (Index und Reihenfolge: `prompts/README.md`, gemeinsame
   Regeln: `prompts/000-arbeitsweise.md`). Offene Punkte: `TODO.md`.
 
@@ -35,7 +36,8 @@
 | Skript-Tests | `pnpm scripts:test` (`node --test`: Version, Architekturregeln) |
 | Version | `pnpm version:check`, `pnpm version:set X.Y.Z` (Quelle `package.json`) |
 | Alles prüfen | `pnpm check` |
-| Debug-Build | `pnpm tauri build --debug --no-bundle` |
+| Debug-Build | `pnpm tauri build --debug --no-bundle`; als `.app`: `pnpm tauri build --debug --bundles app` |
+| Echte Programme (ohne `pnpm check`) | in `src-tauri/`: `cargo test probe_this_machine -- --ignored --nocapture` · `KN_E2E_TARGET=<Ordner> cargo test real_run -- --ignored --nocapture` (lädt das Testvideo; mit `KN_E2E_PROVIDER=claudeCli` schreibt die Claude-CLI die KI-Texte) · `… cargo test real_cancel …` · `KN_FRAMES=<Datei> cargo test the_test_video -- --ignored` |
 
 Nicht ausführbare Checks im Abschlussbericht mit Grund nennen. Port 1421, damit Files and Folders (1420) daneben
 laufen kann.
@@ -48,30 +50,52 @@ laufen kann.
 
 ```
 src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
-  app/app.ts                 Fenster: Titelzeile + (vorerst) Werkzeugstatus
+  app/app.ts                 Fenster: Titelzeile, Werkzeugstatus, Videoliste, Ergebnis; Dialoge
   app/core/error/            AppError { code, message, path }, toAppError, describeAppError/errorText, Texte
-  app/core/about/            AboutApi (get_app_info), DTO
-  app/core/tools/            ToolsApi (tool_status), DTOs, ToolsStore (Root: Bericht, `ready`, veraltete Antworten)
-  app/core/i18n/             Laufzeit-i18n: translatable() (Proxy auf das Sprach-Signal); Kataloge je Feature
-                             `*-texts.ts` (en) + `*-texts.de.ts`, Vollständigkeit: catalogs.spec.ts
-  app/features/tool-status/  Anzeige der Werkzeuge (was fehlt, wo gesucht wurde, „Erneut suchen“)
-  assets/font-awesome-4.5.0/ Font Awesome 4.5.0 (Fonts + CSS)
-  testing/                   Fake{About,Tools}Api (nie im Produktivcode importieren)
-  styles.css                 Design-Tokens hell/dunkel, `.btn`, `.sr-only`
+  app/core/about/            AboutApi (get_app_info)
+  app/core/tools/            ToolsApi (tool_status), ToolsStore (Root: Bericht, `ready`)
+  app/core/settings/         SettingsApi (Einstellungen, Produktionsvorgaben, Ordnerdialog, Schlüssel),
+                             SettingsStore (Root; setzt auch die Sprache des Fensters), DTOs
+  app/core/jobs/             JobsApi (check_rows, parse_url_lines, start_job mit Channel, cancel_job), DTOs
+  app/core/results/          ResultsApi (load_result, read_artefact, show_target_folder), DTOs
+  app/core/os/               ClipboardApi (nur auf Knopfdruck)
+  app/core/i18n/             Laufzeit-i18n; Kataloge je Feature `*-texts.ts` + `*-texts.de.ts`, catalogs.spec.ts
+  app/features/videos/       VideosStore (Root: Zeilen, Prüfung, der eine Job, Zustimmung), videos-logic.ts (rein),
+                             VideoList (Zielordner, Knöpfe), VideoTable (GuiExpert Table, editierbare Zellen)
+  app/features/result/       ResultStore (Root: Ordner der gewählten Zeile, Text je Reiter), ResultView (Reiter),
+                             SlideTable (GuiExpert Table)
+  app/features/settings/     SettingsDialog, ConsentDialog, Texte
+  app/features/tool-status/  Werkzeuge: eine Zeile, solange alles da ist; sonst was fehlt und wo gesucht wurde
+  app/shared/text-view/      Wrapper um `<editlicious-editor>` – einzige Stelle mit CUSTOM_ELEMENTS_SCHEMA
+  app/shared/dialog/         Modal auf dem nativen `<dialog>`
+  assets/font-awesome-4.5.0/ Font Awesome 4.5.0
+  testing/                   Fake*Api (nie im Produktivcode importieren)
+  styles.css                 Design-Tokens hell/dunkel, `.btn`, `.field`
+  styles/ge-table-theme.css  GuiExpert-Brücke: einzige Stelle mit `--ge-table-*`
 src-tauri/                   Rust (Tauri 2)
-  src/lib.rs                 Module, Builder, Registrierung der Commands
-  src/commands.rs            dünne Command-Schicht (`blocking`, Test `command_rules`)
-  src/error.rs               AppError { code, message, path } (serde snake_case)
-  src/about.rs               Daten zur App (Version aus tauri.conf.json → package.json)
-  src/tools/mod.rs           yt-dlp/ffmpeg/deno suchen, `--version` mit Zeitlimit, Bericht mit durchsuchten Ordnern
-  src/tools/env.rs           `PATH` für die Suche: Standardorte (path_helper, Homebrew, ~/.local/bin …) > App-PATH
-  src/platform/process.rs    Kindprozess in eigener Gruppe (setsid/killpg, Windows Job Object)
+  src/lib.rs                 Module, Zustand, Schema `knslide`, Registrierung der Commands
+  src/commands.rs            dünne Command-Schicht (`blocking`, `job_env`, Test `command_rules`)
+  src/error.rs               AppError (serde snake_case)
+  src/urls.rs, target.rs     URL prüfen; Targetname, Prüfung der ganzen Liste, „gehört der Ordner uns?“
+  src/manifest.rs            `keyframe-notes.json` (Schema v1), Stufen und ihre Zustände
+  src/settings.rs            `settings.json` (Schema v1), `production-rules.md`
+  src/proc.rs                Programm starten: ohne Shell, saubere Umgebung, Abbruch, Zeitlimit
+  src/ytdlp.rs, ffmpeg.rs    Argument-Arrays; Zeilen hinter der Zufallsmarke lesen
+  src/pipeline.rs            die sieben Stufen eines Videos (+ pipeline_tests.rs mit Fake-Programmen)
+  src/jobs.rs                ein Job zur Zeit, Ereignisse, „Namen vorschlagen“
+  src/transcript/            Segmente, Absätze; vtt.rs (Parser), track.rs (welche Untertitelspur)
+  src/slides/                Erkennung (ruhige Abschnitte, Auswahl), phash.rs
+  src/notes.rs               Mitschrift und Kennzahlen
+  src/ai/                    request.rs (Anfragen, Nachbau-Prompt), anthropic.rs, claude_cli.rs
+  src/secrets.rs             Schlüsselbund, `Secret`
+  src/result.rs              Ergebnis fürs Fenster: Texte per Art, Bilder über Tokens
+  src/tools/, platform/      Programme finden; Prozessgruppen
+  src/text.rs, time.rs, fs_atomic.rs, about.rs
   capabilities/default.json  nur core:default
-  icons/source/app-icon.png  Platzhalter-Icon (echtes Icon: Prompt 006)
-scripts/                     version.mjs (eine Version), architecture.test.mjs (Regeln aus §4 am Quelltext)
-docs/                        architecture.md (Entscheidungen, Herkunft übernommener Bausteine, Abhängigkeiten, CSP)
-prompts/                     Feature-Prompts (000 Arbeitsweise, 001 Durchstich, README = Index)
-skills/                      fremde Skill-Datei – nicht verändern
+scripts/                     version.mjs, architecture.test.mjs (Regeln aus §4 am Quelltext)
+docs/                        architecture.md
+prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, README = Index)
+.work/                       Probeläufe, Messskripte, Testvideo – gitignored
 ```
 
 ## 4. Architekturregeln (verbindlich)

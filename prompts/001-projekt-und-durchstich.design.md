@@ -410,4 +410,27 @@ Neue Abhängigkeiten (mit Begründung nach `docs/architecture.md`): `url`, `rfd`
       Zeile, solange alles gefunden ist. CSP um `'wasm-unsafe-eval'`, `worker-src`, `connect-src 'self'` und
       `knslide:` erweitert (begründet in `docs/architecture.md`). Im Browser mit nachgestelltem Backend geprüft:
       Editor lädt Worker und Engine, Tabellen zeichnen, Dialog bedienbar. 59 Frontend-Tests grün.
-- [ ] Phase 4 · [ ] 5 · [ ] 6
+- [x] Phase 4 (so weit ohne Blick aufs Fenster möglich, s. „Stand der Akzeptanzkriterien“): echte App gebaut und
+      gestartet (Fenster „Keyframe Notes“ vorhanden); Pipeline mit den echten Programmen am Testvideo (`real_run`:
+      115 s, 90 Slides, Spur `de-DE`, 3521 Wörter); Abbruch im echten Download (`real_cancel`: nach 7 s beendet,
+      kein Video unter endgültigem Namen, keine Prozesse übrig); Anbieter `claudeCli` mit der echten CLI (84 s für
+      beide Texte, sieben Abschnitte, Vorgaben wörtlich); Produktions-Build unter der CSP der App im Browser
+      (Editor lädt Worker und Engine). Dabei gefunden und behoben: Angular schrieb ein Inline-Skript für
+      „kritisches CSS“ in die Seite – abgeschaltet (`inlineCritical: false`), die Seite hat kein Inline-Skript mehr.
+      **Nicht gesehen: das echte Fenster in Benutzung** (kein Zugriff auf die App, keine Bildschirmaufnahme).
+- [x] Phase 5 Doku: `CLAUDE.md`, `README.md`, `TODO.md`, `docs/architecture.md`, `prompts/README.md`
+- [ ] Phase 6: unabhängiges Review (läuft), Abschlussprüfung, Bericht; danach Abnahme durch Marc
+
+## Stand der Akzeptanzkriterien
+
+| # | Kriterium | Stand |
+|---|---|---|
+| 1 | `pnpm install && pnpm check` grün; `pnpm tauri dev` öffnet das Fenster | **geprüft**: `pnpm check` grün; Fenster mit Titel „Keyframe Notes“ offen (Dev-Lauf in Phase 1a, Debug-`.app` in Phase 4). Inhalt des echten Fensters nicht gesehen |
+| 2 | Zwei URLs, zwei Targetnamen → zwei Ordner mit allen Artefakten; mit `off` die beiden `ai/*.request.md`, die Zeile zeigt es | **Tests**: Job mit zwei Videos und Fake-Programmen (`jobs::tests`), Zeilenstatus „fertig – KI-Anfragen liegen bereit“ (`videos-logic.spec`). **Echt**: ein Video mit `off` (`real_run`). Zwei echte URLs in einem Lauf: nicht gelaufen |
+| 3 | Testvideo: Video spielbar, Slides ohne offensichtliche Dubletten und halbfertige Seiten, Sprechtext ohne doppelte Zeilen, Mitschrift zeigt Bild und Text | **geprüft am echten Lauf**: `video.webm` (VP9 + Opus, 1468 s laut ffprobe); zehn Slides in voller Größe angesehen – alle fertig aufgebaut, zwei davon Sprecherbilder; `transcript.md` ohne doppelte Zeile; `notes.md` mit 90 Bildern und Text. Bekannt: einzelne ähnliche Paare (Stände einer Seite mit anderem Inhalt) |
+| 4 | Mit KI-Anbieter: `summary.md` und `remake-prompt.md`; sieben Abschnitte, berechnete Zahlen, Vorgaben wörtlich, kein Satz des Originals | **geprüft mit `claudeCli`** am Testvideo: vier bzw. sieben Abschnitte, Zahlen aus Rust, Vorgaben wörtlich, keine zehn Wörter des Sprechtexts am Stück (Prüfung in Rust). Abschnitt 5 „nicht analysiert“ (die CLI bekommt keine Bilder). `anthropic` nur gegen einen lokalen Testserver |
+| 5 | Ungültige URL, leerer/doppelter Targetname, fremder Ordner vor dem Start an der Zeile; die übrigen laufen | **Tests** Rust (`target`, `jobs`) und Frontend (`videos.store.spec`, `videos-logic.spec`); im Browser gesehen |
+| 6 | Abbrechen während Download und Slide-Erkennung beendet die Prozesse, keine halben Enddateien; neuer Start setzt fort | **Tests** mit Fake-Programmen für beide Stufen samt Fortsetzen; **echt** im Download (`real_cancel`). Echt in der Slide-Erkennung: nicht gelaufen |
+| 7 | Fehlen yt-dlp oder ffmpeg: sagt, was fehlt und wo gesucht wurde, startet nichts | **Tests** (`tool-status.spec`, `videos.store.spec`, `pipeline::programs_from`) und im Browser gesehen |
+| 8 | Tabellen sind GuiExpert Tables, mehrzeilige Texte `<editlicious-editor>`; per Tastatur bedienbar | **im Browser gesehen**: beide Tabellen, Editor in Ergebnis und Einstellungen; Tippen und Tab in der Liste. Reiter mit Pfeiltasten und die Dialoge per Tastatur: nur im Code, nicht durchgespielt |
+| 9 | CSP strikt bis auf begründete Ausnahmen; kein `invoke()` außerhalb der Fassaden | **Test** `scripts/architecture.test.mjs`; CSP begründet in `docs/architecture.md`; Produktions-Build unter dieser CSP im Browser. Im echten WebView (`tauri://`, Schema `knslide`) nicht gesehen |

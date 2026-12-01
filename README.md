@@ -14,13 +14,33 @@ Rust; Tabellen sind [GuiExpert Tables](https://github.com/guiexperttable/mono), 
 
 ## Stand
 
-Das Projekt ist frisch aufgesetzt (Prompt 001, Phase 1a):
+Der erste Durchstich (Prompt 001) ist umgesetzt:
 
-- ✅ Fenster mit Titel und Version
-- ✅ Status der externen Werkzeuge: yt-dlp, ffmpeg und eine JavaScript-Laufzeit (deno oder node) – gefunden?,
-  Version, Pfad; fehlt eines, nennt die App, was fehlt und in welchen Ordnern sie gesucht hat
-- ⏳ Liste der Videos, Pipeline (Download, Untertitel, Slides, Mitschrift), KI-Stufen, Einstellungen – Entwurf in
-  `prompts/001-projekt-und-durchstich.design.md` (Branch `feat/durchstich`)
+- ✅ Liste der Videos: URL und Targetname je Zeile, Prüfung ohne Netz (ungültige URL, doppelter Name, fremder
+  Ordner), „Aus Zwischenablage einfügen“, „Namen vorschlagen“
+- ✅ Pipeline je Video: nachsehen, laden (höchstens 1080p), Sprechtext aus den YouTube-Untertiteln, Slides,
+  Mitschrift – mit Fortschritt, Abbruch und Fortsetzen
+- ✅ Ergebnis im Fenster: Slides als Tabelle, Mitschrift, Sprechtext, Zusammenfassung, Nachbau-Prompt
+- ✅ KI wahlweise: aus (die Anfragen liegen als Dateien bereit), Anthropic-API oder die lokale Claude-CLI
+- ⏳ Noch nicht: Sprechtext ohne Untertitel (Whisper), lokale Videodateien, Slides von Hand aussortieren, Pakete –
+  siehe [`prompts/README.md`](prompts/README.md)
+
+Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind nicht gebaut.
+
+### Der Ordner je Video
+
+```
+TARGET/<targetname>/
+  keyframe-notes.json     Manifest: URL, Titel, Dauer, Stufen mit Zustand, Werkzeugversionen
+  video.<ext>             das Video
+  subtitles.<spur>.vtt    die Untertitel, wie YouTube sie liefert
+  transcript.json / .md   Sprechtext in Segmenten / in Absätzen mit Zeitstempeln
+  slides/NNNN_hh-mm-ss.jpg, slides/slides.json
+  notes.md                je Slide das Bild und der Text bis zum nächsten Slide
+  summary.md              Zusammenfassung (KI)
+  remake-prompt.md        Prompt für ein neues Video in derselben Art (KI)
+  ai/*.request.md         was an die KI geschickt wurde – oder würde
+```
 
 ## Voraussetzungen
 
