@@ -159,11 +159,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Segment>, VttError> {
             last_line = Some((*l).to_string());
         }
         if !said.is_empty() {
-            segments.push(Segment {
-                start_ms: start,
-                end_ms: end,
-                text: said.join(" "),
-            });
+            segments.push(Segment::new(start, end, said.join(" ")));
         }
     }
     Ok(segments)

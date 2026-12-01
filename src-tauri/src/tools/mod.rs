@@ -1,4 +1,4 @@
-//! Finding yt-dlp, ffmpeg and a JavaScript runtime: the setting (an absolute path) → the
+//! Finding yt-dlp, ffmpeg, a JavaScript runtime and – optional – whisper.cpp (`whisper-cli`): the setting (an absolute path) → the
 //! folders of the start `PATH` (the usual places + the app's own `PATH`, [`env`]). Nothing is
 //! downloaded, installed or updated. The status runs `--version` with a time limit; what the
 //! program prints is cut to a version.
@@ -23,12 +23,13 @@ pub const MIN_DENO: [u32; 3] = [2, 3, 0];
 pub const MIN_NODE: [u32; 3] = [22, 0, 0];
 const MAX_VERSION_OUTPUT: u64 = 4096;
 
-/// The three settings (`tools.*Path`, design 001); empty = search.
+/// The settings `tools.*Path` (design 001, 002); empty = search.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolSettings {
     pub yt_dlp: String,
     pub ffmpeg: String,
     pub js_runtime: String,
+    pub whisper: String,
 }
 
 #[cfg(unix)]
@@ -81,6 +82,8 @@ pub struct Located {
     pub js_runtime: Found,
     /// `deno` | `node`
     pub js_name: Option<String>,
+    /// `whisper-cli` of whisper.cpp – optional.
+    pub whisper: Found,
 }
 
 /// Whether a configured path may be run at all (review 078 #3). Windows: no UNC path
@@ -141,11 +144,14 @@ pub fn locate(settings: &ToolSettings, dirs: &[PathBuf]) -> Located {
             }
         }
     };
+    // only whisper.cpp: the Python program `whisper` loads missing models from the network
+    let whisper = configured(&settings.whisper).unwrap_or_else(|| search(dirs, "whisper-cli"));
     Located {
         yt_dlp,
         ffmpeg,
         js_runtime,
         js_name,
+        whisper,
     }
 }
 
@@ -179,6 +185,8 @@ pub struct ToolsReport {
     pub yt_dlp: ToolStatus,
     pub ffmpeg: ToolStatus,
     pub js_runtime: ToolStatus,
+    /// The local speech recogniser – optional, nothing waits for it.
+    pub whisper: ToolStatus,
     /// The version date of yt-dlp is older than [`OUTDATED_DAYS`].
     pub yt_dlp_outdated: bool,
     /// The folders that were searched, in order (for "what is missing and where we looked").
@@ -315,6 +323,13 @@ pub fn outdated(version: &str, today: i64) -> bool {
     today - days_from_civil(i64::from(*y), i64::from(*m), i64::from(*d)) > OUTDATED_DAYS
 }
 
+/// The version in what `whisper-cli --version` prints (`whisper.cpp version: 1.9.6`). Any
+/// other first line is not whisper.cpp – or a build too old to know the option.
+pub fn whisper_version(line: &str) -> Option<String> {
+    line.strip_prefix(crate::transcript::whisper::VERSION_PREFIX)
+        .and_then(parse_version)
+}
+
 fn status(
     found: &Found,
     name: Option<&str>,
@@ -322,6 +337,18 @@ fn status(
     env: &[(String, String)],
     timeout: Duration,
     min: Option<[u32; 3]>,
+) -> ToolStatus {
+    status_with(found, name, arg, env, timeout, min, parse_version)
+}
+
+fn status_with(
+    found: &Found,
+    name: Option<&str>,
+    arg: &str,
+    env: &[(String, String)],
+    timeout: Duration,
+    min: Option<[u32; 3]>,
+    version_of: fn(&str) -> Option<String>,
 ) -> ToolStatus {
     let Some(path) = &found.path else {
         return ToolStatus {
@@ -332,7 +359,7 @@ fn status(
     };
     let version = run_version(path, arg, env, timeout)
         .as_deref()
-        .and_then(parse_version);
+        .and_then(version_of);
     let state = match (&version, min) {
         (None, _) => ToolState::Failed,
         (Some(v), Some(min)) if !at_least(v, min) => ToolState::TooOld,
@@ -378,6 +405,15 @@ pub fn probe(located: &Located, env: &[(String, String)], today: i64) -> ToolsRe
             MIN_DENO
         }),
     );
+    let whisper = status_with(
+        &located.whisper,
+        None,
+        "--version",
+        env,
+        VERSION_TIMEOUT,
+        None,
+        whisper_version,
+    );
     let yt_dlp_outdated = yt_dlp
         .version
         .as_deref()
@@ -386,6 +422,7 @@ pub fn probe(located: &Located, env: &[(String, String)], today: i64) -> ToolsRe
         yt_dlp,
         ffmpeg,
         js_runtime,
+        whisper,
         yt_dlp_outdated,
         searched: Vec::new(),
     }
@@ -559,6 +596,7 @@ mod tests {
                     yt_dlp: own.to_string_lossy().into_owned(),
                     ffmpeg: "/nowhere/ffmpeg".into(),
                     js_runtime: node.to_string_lossy().into_owned(),
+                    whisper: String::new(),
                 },
                 &dirs,
             );
@@ -609,6 +647,64 @@ mod tests {
             assert_eq!(json["jsRuntime"]["state"], "missing");
             assert_eq!(json["ytDlpOutdated"], false);
             assert_eq!(json["searched"], serde_json::json!([]));
+        }
+
+        #[test]
+        fn whisper_cpp_is_optional_and_must_say_who_it_is() {
+            let d = tempdir().unwrap();
+            let dir = d.path().to_path_buf();
+            // not there: nothing is wrong with the rest
+            let l = locate(&ToolSettings::default(), std::slice::from_ref(&dir));
+            assert_eq!(l.whisper, Found::default());
+            assert_eq!(probe(&l, &[], 0).whisper.state, ToolState::Missing);
+            // the Python program of the same family is not looked for
+            program(&dir, "whisper", "echo 20250625");
+            assert_eq!(
+                locate(&ToolSettings::default(), std::slice::from_ref(&dir))
+                    .whisper
+                    .path,
+                None
+            );
+            program(
+                &dir,
+                "whisper-cli",
+                "[ \"$1\" = --version ] && echo 'whisper.cpp version: 1.9.6'",
+            );
+            let l = locate(&ToolSettings::default(), std::slice::from_ref(&dir));
+            let t = probe(&l, &[], 0);
+            assert_eq!(t.whisper.state, ToolState::Ok);
+            assert_eq!(t.whisper.version.as_deref(), Some("1.9.6"));
+            assert_eq!(
+                serde_json::to_value(&t).unwrap()["whisper"]["version"],
+                "1.9.6"
+            );
+            // an old build answers an unknown option with exit code 0 and nothing on stdout;
+            // another program answers with something else: neither is used
+            for script in [
+                "exit 0",
+                "echo 'usage: whisper-cli [options]'",
+                "echo 1.9.6",
+            ] {
+                let own = program(&dir, "eigenes", script);
+                let l = locate(
+                    &ToolSettings {
+                        whisper: own.to_string_lossy().into_owned(),
+                        ..ToolSettings::default()
+                    },
+                    std::slice::from_ref(&dir),
+                );
+                assert!(l.whisper.configured);
+                assert_eq!(
+                    probe(&l, &[], 0).whisper.state,
+                    ToolState::Failed,
+                    "{script}"
+                );
+            }
+            assert_eq!(
+                whisper_version("whisper.cpp version: 1.9.6-dev").as_deref(),
+                Some("1.9.6-dev")
+            );
+            assert_eq!(whisper_version("version: 1.9.6"), None);
         }
 
         #[test]

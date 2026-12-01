@@ -7,10 +7,19 @@
 
 pub mod track;
 pub mod vtt;
+pub mod whisper;
 
 use crate::error::AppError;
 use crate::time::clock;
 use serde::{Deserialize, Serialize};
+
+/// One word with its own times – only a speech recogniser knows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Word {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub text: String,
+}
 
 /// One stretch of speech. Times are milliseconds from the start of the video.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +27,19 @@ pub struct Segment {
     pub start_ms: u64,
     pub end_ms: u64,
     pub text: String,
+    /// The words of `text` with their times; empty when the source only knows the segment.
+    pub words: Vec<Word>,
+}
+
+impl Segment {
+    pub fn new(start_ms: u64, end_ms: u64, text: impl Into<String>) -> Segment {
+        Segment {
+            start_ms,
+            end_ms,
+            text: text.into(),
+            words: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,12 +49,14 @@ pub enum SourceKind {
     YoutubeManual,
     /// Subtitles YouTube recognised itself.
     YoutubeAuto,
+    /// Recognised on this machine from the sound of the video (whisper.cpp).
+    Whisper,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transcript {
     pub source: SourceKind,
-    /// The track it was read from (`de-DE`, `de-orig`).
+    /// The track it was read from (`de-DE`, `de-orig`); for Whisper the language (`de`).
     pub track: String,
     pub segments: Vec<Segment>,
 }
@@ -67,12 +91,22 @@ pub fn first_found<Ctx>(
     Ok(Outcome::Missing(reason))
 }
 
+/// A word in `transcript.json`: seconds with milliseconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordJson {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
 /// A segment in `transcript.json`: seconds with milliseconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SegmentJson {
     pub start: f64,
     pub end: f64,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<WordJson>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,6 +136,15 @@ impl Transcript {
                     start: s.start_ms as f64 / 1000.0,
                     end: s.end_ms as f64 / 1000.0,
                     text: s.text.clone(),
+                    words: s
+                        .words
+                        .iter()
+                        .map(|w| WordJson {
+                            start: w.start_ms as f64 / 1000.0,
+                            end: w.end_ms as f64 / 1000.0,
+                            text: w.text.clone(),
+                        })
+                        .collect(),
                 })
                 .collect(),
         }
@@ -125,6 +168,15 @@ impl Transcript {
                     start_ms: ms(s.start),
                     end_ms: ms(s.end),
                     text: s.text,
+                    words: s
+                        .words
+                        .into_iter()
+                        .map(|w| Word {
+                            start_ms: ms(w.start),
+                            end_ms: ms(w.end),
+                            text: w.text,
+                        })
+                        .collect(),
                 })
                 .collect(),
         }
@@ -205,11 +257,7 @@ mod tests {
     use super::*;
 
     fn seg(start: u64, end: u64, text: &str) -> Segment {
-        Segment {
-            start_ms: start,
-            end_ms: end,
-            text: text.into(),
-        }
+        Segment::new(start, end, text)
     }
 
     fn transcript(segments: Vec<Segment>) -> Transcript {
@@ -289,9 +337,43 @@ mod tests {
                 start: f64::NAN,
                 end: -1.0,
                 text: "t".into(),
+                words: Vec::new(),
             }],
         };
         assert_eq!(Transcript::from_json(odd).segments[0].start_ms, 0);
+        // a recogniser knows the time of every word; subtitles do not, and say nothing of it
+        assert!(json["segments"][0].get("words").is_none());
+        let mut spoken = seg(1_000, 1_900, "a b");
+        spoken.words = vec![
+            Word {
+                start_ms: 1_000,
+                end_ms: 1_400,
+                text: "a".into(),
+            },
+            Word {
+                start_ms: 1_500,
+                end_ms: 1_900,
+                text: "b".into(),
+            },
+        ];
+        let t = Transcript {
+            source: SourceKind::Whisper,
+            track: "de".into(),
+            segments: vec![spoken],
+        };
+        let json = serde_json::to_value(t.to_json()).unwrap();
+        assert_eq!(json["source"], "whisper");
+        assert_eq!(
+            json["segments"][0]["words"][1],
+            serde_json::json!({ "start": 1.5, "end": 1.9, "text": "b" })
+        );
+        assert_eq!(Transcript::from_json(t.to_json()), t);
+        // a file written before words existed
+        let old: TranscriptJson = serde_json::from_str(
+            r#"{"source":"youtubeAuto","track":"de-orig","segments":[{"start":1,"end":2,"text":"x"}]}"#,
+        )
+        .unwrap();
+        assert!(Transcript::from_json(old).segments[0].words.is_empty());
     }
 
     struct Fixed(Option<&'static str>);

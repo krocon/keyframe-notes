@@ -20,7 +20,7 @@ use crate::slides::{self, Detector, SlideInfo, SlideParams};
 use crate::target::{self, TargetReason, TargetState};
 use crate::text::new_marker;
 use crate::time::now_iso;
-use crate::transcript::{Transcript, TranscriptJson, track, vtt};
+use crate::transcript::{SourceKind, Transcript, TranscriptJson, track, vtt, whisper};
 use crate::ytdlp::{self, Line, Programs};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -32,13 +32,24 @@ use std::time::{Duration, Instant};
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 pub const FRAME_TIMEOUT: Duration = Duration::from_secs(120);
 pub const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
+/// `transcript.json` with the time of every word is larger than subtitles.
+pub const MAX_TRANSCRIPT_FILE: u64 = whisper::MAX_JSON_BYTES;
 const MAX_AI_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
 const AI_IMAGE_EDGE: u32 = 1568;
 const TMP: &str = ".tmp";
 
+/// The local speech recogniser: the program that was found and the model the user chose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Whisper {
+    pub program: PathBuf,
+    pub model: PathBuf,
+}
+
 /// Everything a run needs that does not come from the window: found and read by Rust.
 pub struct Env {
     pub programs: Programs,
+    /// `None`: not set up – a video without subtitles has no transcript.
+    pub whisper: Option<Whisper>,
     pub child_env: Vec<(String, String)>,
     pub app_version: String,
     pub tool_versions: ToolVersions,
@@ -133,6 +144,7 @@ pub fn programs_from(
             (Some((n, _)), Some(v)) => format!("{n} {v}"),
             _ => String::new(),
         },
+        whisper: String::new(),
     };
     Ok((
         Programs {
@@ -142,6 +154,21 @@ pub fn programs_from(
         },
         versions,
     ))
+}
+
+/// The speech recogniser of a run: the program that was found and answers, and the model
+/// path of the settings. `None` when one of the two is missing – then nothing is recognised.
+/// Whether the model file is there is checked when it is needed.
+pub fn whisper_from(report: &crate::tools::ToolsReport, model_path: &str) -> Option<Whisper> {
+    use crate::tools::ToolState;
+    let t = &report.whisper;
+    match (&t.path, t.state) {
+        (Some(p), ToolState::Ok) if !model_path.is_empty() => Some(Whisper {
+            program: PathBuf::from(p),
+            model: PathBuf::from(model_path),
+        }),
+        _ => None,
+    }
 }
 
 fn failed(code: AppErrorCode, message: impl Into<String>, path: Option<&Path>) -> AppError {
@@ -263,7 +290,7 @@ pub fn read_slides(dir: &Path) -> Result<Vec<SlideInfo>, AppError> {
 /// `transcript.json` of a video folder.
 pub fn read_transcript(dir: &Path) -> Result<Option<Transcript>, AppError> {
     let file = dir.join("transcript.json");
-    let Some(bytes) = read_text(&file, 2 * vtt::MAX_BYTES as u64)? else {
+    let Some(bytes) = read_text(&file, MAX_TRANSCRIPT_FILE)? else {
         return Ok(None);
     };
     let json: TranscriptJson = serde_json::from_slice(&bytes).map_err(|_| {
@@ -529,6 +556,16 @@ impl Work<'_> {
 
     // ---- transcript ----
 
+    fn missing(reason: &str) -> Result<StageResult, AppError> {
+        Ok(StageResult::Record(StageRecord::with(
+            StageState::Missing,
+            &now_iso(),
+            Some(reason),
+        )))
+    }
+
+    /// The transcript: YouTube's subtitles first; when there are none (or they cannot be
+    /// loaded) and a speech recogniser is set up, the sound of the video.
     fn transcript(&mut self) -> Result<StageResult, AppError> {
         if !self.manifest.is_done(StageId::Probe) {
             return Self::skipped("no_probe");
@@ -538,6 +575,42 @@ impl Work<'_> {
         {
             return Ok(StageResult::Kept);
         }
+        let mut model = None;
+        let t = match self.youtube_transcript() {
+            Ok(Some(t)) => t,
+            Err(e) if e.code == AppErrorCode::Cancelled => return Err(e),
+            youtube => match (self.env.whisper.clone(), youtube) {
+                (Some(w), _) => match self.whisper_transcript(&w)? {
+                    Ok(t) => {
+                        model = Some(whisper::model_name(&w.model));
+                        t
+                    }
+                    Err(reason) => return Self::missing(reason),
+                },
+                (None, Err(e)) => return Err(e),
+                (None, Ok(_)) => return Self::missing("no_subtitles"),
+            },
+        };
+        let json = serde_json::to_vec_pretty(&t.to_json())
+            .map_err(|e| failed(AppErrorCode::Internal, e.to_string(), None))?;
+        write(&self.dir.join("transcript.json"), &json)?;
+        write(
+            &self.dir.join("transcript.md"),
+            t.to_markdown(&self.manifest.video.title).as_bytes(),
+        )?;
+        let mut record = StageRecord::done(&now_iso())
+            .set("source", json!(t.source))
+            .set("track", t.track.clone())
+            .set("segments", t.segments.len())
+            .set("words", t.words());
+        if let Some(model) = model {
+            record = record.set("model", model);
+        }
+        Ok(StageResult::Record(record))
+    }
+
+    /// The subtitles YouTube has in the language of the video. `Ok(None)`: there are none.
+    fn youtube_transcript(&mut self) -> Result<Option<Transcript>, AppError> {
         let list = |key: &str| -> Vec<String> {
             self.manifest
                 .stage(StageId::Probe)
@@ -558,11 +631,7 @@ impl Work<'_> {
             &list("automaticCaptions"),
         );
         let Some(chosen) = chosen else {
-            return Ok(StageResult::Record(StageRecord::with(
-                StageState::Missing,
-                &now_iso(),
-                Some("no_subtitles"),
-            )));
+            return Ok(None);
         };
         self.remove_foreign_names()?;
         let args =
@@ -611,31 +680,116 @@ impl Work<'_> {
             )
         })?;
         if segments.is_empty() {
-            return Ok(StageResult::Record(StageRecord::with(
-                StageState::Missing,
-                &now_iso(),
-                Some("no_subtitles"),
-            )));
+            return Ok(None);
         }
-        let t = Transcript {
+        Ok(Some(Transcript {
             source: chosen.kind,
             track: chosen.name.clone(),
             segments,
+        }))
+    }
+
+    /// Recognises the speech of the video on this machine: ffmpeg writes the sound as WAV
+    /// into `.tmp/`, `whisper-cli` writes its words as JSON next to it. `Ok(Err(reason))`:
+    /// there is nothing to recognise.
+    fn whisper_transcript(
+        &mut self,
+        w: &Whisper,
+    ) -> Result<Result<Transcript, &'static str>, AppError> {
+        let wrong = |message: String, path: Option<&Path>| {
+            failed(AppErrorCode::TranscribeFailed, message, path)
         };
-        let json = serde_json::to_vec_pretty(&t.to_json())
-            .map_err(|e| failed(AppErrorCode::Internal, e.to_string(), None))?;
-        write(&self.dir.join("transcript.json"), &json)?;
-        write(
-            &self.dir.join("transcript.md"),
-            t.to_markdown(&self.manifest.video.title).as_bytes(),
+        let Some(video) = self.video_file() else {
+            return Ok(Err("no_video"));
+        };
+        if !whisper::valid_model(&w.model) {
+            return Err(wrong("The model file is missing".into(), Some(&w.model)));
+        }
+        let tmp = self.dir.join(TMP);
+        real_dir_or_absent(&tmp).map_err(|e| io(&e, &tmp))?;
+        std::fs::create_dir_all(&tmp).map_err(|e| io(&e, &tmp))?;
+        self.progress(StageId::Transcript, Progress::default());
+        // 1. the sound, in the one form every build of the program reads
+        let done = self.run_program(
+            &self.env.programs.ffmpeg,
+            &ffmpeg::audio_args(&video, whisper::AUDIO_FILE),
+            None,
+            &mut |_| {},
         )?;
-        Ok(StageResult::Record(
-            StageRecord::done(&now_iso())
-                .set("source", json!(t.source))
-                .set("track", t.track.clone())
-                .set("segments", t.segments.len())
-                .set("words", t.words()),
-        ))
+        if !done.success || !is_plain_file(&self.dir.join(whisper::AUDIO_FILE)) {
+            return Err(wrong(ytdlp::error_text(&done.stderr), None));
+        }
+        // 2. the words. A language the program does not know ends without a result (and with
+        // exit code 0): then it finds the language out itself
+        let asked = whisper::language_arg(self.manifest.video.language.as_deref());
+        let mut languages = vec![asked];
+        if languages[0] != "auto" {
+            languages.push("auto".into());
+        }
+        let out = self.dir.join(whisper::OUTPUT_FILE);
+        let duration = self.manifest.video.duration_seconds;
+        let mut recognised = None;
+        let mut said = String::new();
+        for language in &languages {
+            match std::fs::remove_file(&out) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&e, &out)),
+                _ => {}
+            }
+            let args = whisper::args(&w.model, language)
+                .ok_or_else(|| wrong("The model path is not absolute".into(), Some(&w.model)))?;
+            let reporter = self.reporter;
+            let mut lines = Lines::new(whisper::MAX_LINE);
+            let mut last = Instant::now() - Duration::from_secs(1);
+            let mut take = |line: &str| {
+                if let Some(at) = whisper::progress_seconds(line)
+                    && last.elapsed() >= Duration::from_millis(250)
+                {
+                    last = Instant::now();
+                    let p = Progress::fraction(at, duration);
+                    reporter.stage(StageId::Transcript, StageState::Running, Some(p), None);
+                }
+            };
+            let done =
+                self.run_program(&w.program, &args, None, &mut |b| lines.push(b, &mut take))?;
+            said = ytdlp::error_text(&done.stderr);
+            // the exit code proves nothing (an unknown argument ends with 0): the file does
+            if done.success
+                && let Some(bytes) = read_text(&out, whisper::MAX_JSON_BYTES)
+                    .map_err(|e| wrong(e.message, Some(&out)))?
+            {
+                recognised =
+                    Some(whisper::parse(&bytes).map_err(|e| {
+                        wrong(format!("The result cannot be read: {e:?}"), Some(&out))
+                    })?);
+                break;
+            }
+        }
+        let Some(recognised) = recognised else {
+            return Err(wrong(
+                if said.is_empty() {
+                    "whisper-cli wrote no result".into()
+                } else {
+                    said
+                },
+                None,
+            ));
+        };
+        self.cancel.check()?;
+        if recognised.words.is_empty() {
+            return Ok(Err("no_speech"));
+        }
+        let track = recognised
+            .language
+            .clone()
+            .unwrap_or_else(|| languages[0].clone());
+        if self.manifest.video.language.is_none() {
+            self.manifest.video.language = recognised.language;
+        }
+        Ok(Ok(Transcript {
+            source: SourceKind::Whisper,
+            track,
+            segments: whisper::segments(recognised.words),
+        }))
     }
 
     // ---- slides ----

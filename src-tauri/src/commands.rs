@@ -116,7 +116,52 @@ pub async fn save_settings<R: Runtime>(
 ) -> Result<Settings, AppError> {
     let config = config_dir(&app)?;
     blocking("Saving the settings", move || {
-        settings::save(&config, &settings)
+        settings::save_from_window(&config, &settings)
+    })
+    .await
+}
+
+/// Lets the user choose the model file of the speech recogniser in the dialog of the system.
+/// `None`: cancelled. Only this dialog sets the path – the window cannot.
+#[tauri::command]
+pub async fn pick_whisper_model<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+) -> Result<Option<String>, AppError> {
+    let config = config_dir(&app)?;
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .add_filter("whisper.cpp (ggml)", &["bin"]);
+    let Some(file) = dialog.pick_file().await else {
+        return Ok(None);
+    };
+    let Some(path) = file.path().to_str().map(str::to_string) else {
+        return Err(AppError::new(
+            AppErrorCode::Io,
+            "The file name is no text",
+            None,
+        ));
+    };
+    blocking("Saving the settings", move || {
+        if !crate::transcript::whisper::valid_model(Path::new(&path)) {
+            return Err(AppError::new(
+                AppErrorCode::InvalidSettings,
+                "This is no model file",
+                Some(Path::new(&path)),
+            ));
+        }
+        let saved = settings::set_whisper_model(&config, &path)?;
+        Ok(Some(saved.whisper.model_path))
+    })
+    .await
+}
+
+/// Forgets the model file of the speech recogniser.
+#[tauri::command]
+pub async fn clear_whisper_model<R: Runtime>(app: AppHandle<R>) -> Result<(), AppError> {
+    let config = config_dir(&app)?;
+    blocking("Saving the settings", move || {
+        settings::set_whisper_model(&config, "").map(|_| ())
     })
     .await
 }
@@ -259,9 +304,14 @@ fn provider_of(
 fn job_env(config: &Path, keys: &dyn KeyStore, app_version: &str) -> Result<Env, AppError> {
     let settings = settings::load(config).settings;
     let (report, tool_env, dirs) = find_tools(&settings);
-    let (programs, tool_versions) = pipeline::programs_from(&report)?;
+    let (programs, mut tool_versions) = pipeline::programs_from(&report)?;
+    let whisper = pipeline::whisper_from(&report, &settings.whisper.model_path);
+    if whisper.is_some() {
+        tool_versions.whisper = report.whisper.version.clone().unwrap_or_default();
+    }
     Ok(Env {
         programs,
+        whisper,
         child_env: child_env(&tool_env),
         app_version: app_version.to_string(),
         tool_versions,

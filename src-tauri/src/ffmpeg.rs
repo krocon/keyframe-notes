@@ -32,6 +32,34 @@ pub fn analysis_args(video: &str) -> Vec<String> {
     a
 }
 
+/// The first sound track as 16 kHz mono 16-bit WAV into `out` – what a speech recogniser
+/// reads without any decoder of its own.
+pub fn audio_args(video: &str, out: &str) -> Vec<String> {
+    let mut a = base();
+    a.extend(
+        [
+            "-i",
+            video,
+            "-vn",
+            "-sn",
+            "-dn",
+            "-map",
+            "0:a:0",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "wav",
+            out,
+        ]
+        .map(String::from),
+    );
+    a
+}
+
 /// One frame at `seconds` in full size as a JPEG of high quality into `out`.
 pub fn frame_args(video: &str, seconds: f64, out: &str) -> Vec<String> {
     let t = if seconds.is_finite() && seconds > 0.0 {
@@ -110,6 +138,31 @@ mod tests {
                 "-f",
                 "rawvideo",
                 "pipe:1"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sound_for_a_speech_recogniser() {
+        assert_eq!(
+            audio_args("video.webm", ".tmp/audio.wav")[5..],
+            [
+                "-i",
+                "video.webm",
+                "-vn",
+                "-sn",
+                "-dn",
+                "-map",
+                "0:a:0",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-c:a",
+                "pcm_s16le",
+                "-f",
+                "wav",
+                ".tmp/audio.wav"
             ]
         );
     }

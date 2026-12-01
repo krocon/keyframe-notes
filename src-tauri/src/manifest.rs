@@ -154,6 +154,9 @@ pub struct ToolVersions {
     pub yt_dlp: String,
     pub ffmpeg: String,
     pub js_runtime: String,
+    /// Empty when no speech recogniser is set up.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub whisper: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

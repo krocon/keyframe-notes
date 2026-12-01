@@ -36,6 +36,8 @@ pub enum AppErrorCode {
     DownloadFailed,
     /// The subtitles could not be loaded or read.
     SubtitlesFailed,
+    /// The local speech recogniser (whisper.cpp) failed, or its model cannot be used.
+    TranscribeFailed,
     /// ffmpeg failed while looking for or writing the slides.
     SlidesFailed,
     /// `keyframe-notes.json` is broken or too large – left as it is.

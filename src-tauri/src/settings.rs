@@ -66,6 +66,17 @@ pub struct ToolPaths {
     pub yt_dlp_path: String,
     pub ffmpeg_path: String,
     pub js_runtime_path: String,
+    /// `whisper-cli` of whisper.cpp – optional.
+    pub whisper_path: String,
+}
+
+/// The local speech recogniser.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WhisperSettings {
+    /// The model file (an absolute path, or empty). Only ever set by the file dialog in Rust
+    /// ([`set_whisper_model`]) – what the window sends for it is ignored.
+    pub model_path: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +132,7 @@ pub struct Settings {
     pub tools: ToolPaths,
     pub download: DownloadSettings,
     pub slides: SlideParams,
+    pub whisper: WhisperSettings,
     pub ai: AiSettings,
     pub ui: UiSettings,
 }
@@ -158,6 +170,8 @@ impl Settings {
         self.tools.yt_dlp_path = clean_path(&self.tools.yt_dlp_path);
         self.tools.ffmpeg_path = clean_path(&self.tools.ffmpeg_path);
         self.tools.js_runtime_path = clean_path(&self.tools.js_runtime_path);
+        self.tools.whisper_path = clean_path(&self.tools.whisper_path);
+        self.whisper.model_path = clean_path(&self.whisper.model_path);
         if !HEIGHTS.contains(&self.download.max_height) {
             self.download.max_height = DownloadSettings::default().max_height;
         }
@@ -180,6 +194,7 @@ impl Settings {
             yt_dlp: self.tools.yt_dlp_path.clone(),
             ffmpeg: self.tools.ffmpeg_path.clone(),
             js_runtime: self.tools.js_runtime_path.clone(),
+            whisper: self.tools.whisper_path.clone(),
         }
     }
 }
@@ -234,6 +249,7 @@ pub fn load(config: &Path) -> SettingsFile {
         tools: section(&inner, "tools", &mut problems),
         download: section(&inner, "download", &mut problems),
         slides: section(&inner, "slides", &mut problems),
+        whisper: section(&inner, "whisper", &mut problems),
         ai: section(&inner, "ai", &mut problems),
         ui: section(&inner, "ui", &mut problems),
     }
@@ -261,6 +277,21 @@ pub fn save(config: &Path, settings: &Settings) -> Result<Settings, AppError> {
     bytes.push(b'\n');
     write_atomic(&file, &bytes).map_err(|e| AppError::from_io(&e, &file))?;
     Ok(clean)
+}
+
+/// Saves what the settings dialog sends. Paths that only a dialog of the system may set
+/// (`whisper.modelPath`) keep the value of the file – the window cannot name them.
+pub fn save_from_window(config: &Path, settings: &Settings) -> Result<Settings, AppError> {
+    let mut next = settings.clone();
+    next.whisper.model_path = load(config).settings.whisper.model_path;
+    save(config, &next)
+}
+
+/// Remembers the model file the user chose in the dialog (empty = none).
+pub fn set_whisper_model(config: &Path, path: &str) -> Result<Settings, AppError> {
+    let mut next = load(config).settings;
+    next.whisper.model_path = path.to_string();
+    save(config, &next)
 }
 
 /// The production rules: free Markdown that is appended to every remake prompt word for
@@ -343,6 +374,47 @@ mod tests {
         assert_eq!(f.settings.ai.model, DEFAULT_MODEL);
         assert_eq!(f.settings.ai.consent, [AiProviderKind::Anthropic]);
         assert_eq!(f.settings.ui.language, UiLanguage::System);
+    }
+
+    #[test]
+    fn the_window_cannot_name_the_model_file() {
+        let d = tempdir().unwrap();
+        // the dialog in Rust sets it
+        let s = set_whisper_model(d.path(), "/modelle/ggml-base ü.bin").unwrap();
+        assert_eq!(s.whisper.model_path, "/modelle/ggml-base ü.bin");
+        // the settings dialog saves everything else – and its idea of the model path is ignored
+        let mut from_window = s.clone();
+        from_window.whisper.model_path = "/etc/passwd".into();
+        from_window.tools.whisper_path = " /opt/whisper-cli ".into();
+        from_window.download.max_height = 720;
+        let saved = save_from_window(d.path(), &from_window).unwrap();
+        assert_eq!(saved.whisper.model_path, "/modelle/ggml-base ü.bin");
+        assert_eq!(saved.tools.whisper_path, "/opt/whisper-cli");
+        assert_eq!(saved.download.max_height, 720);
+        assert_eq!(load(d.path()).settings, saved);
+        assert_eq!(saved.tool_settings().whisper, "/opt/whisper-cli");
+        // "remove" empties it; a path with a line break is none
+        assert_eq!(
+            set_whisper_model(d.path(), "").unwrap().whisper.model_path,
+            ""
+        );
+        assert_eq!(
+            set_whisper_model(d.path(), "/a\nb")
+                .unwrap()
+                .whisper
+                .model_path,
+            ""
+        );
+        // a file written before this setting existed
+        std::fs::write(
+            d.path().join(FILE_NAME),
+            r#"{"version":1,"settings":{"tools":{"ffmpegPath":"/f"}}}"#,
+        )
+        .unwrap();
+        let f = load(d.path());
+        assert!(f.problems.is_empty());
+        assert_eq!(f.settings.whisper, WhisperSettings::default());
+        assert_eq!(f.settings.tools.whisper_path, "");
     }
 
     #[test]

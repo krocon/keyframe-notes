@@ -115,6 +115,8 @@ pub fn subtitle_args(p: &Programs, track: &Track, url: &str) -> Option<Vec<Strin
         match track.kind {
             SourceKind::YoutubeManual => "--write-subs",
             SourceKind::YoutubeAuto => "--write-auto-subs",
+            // not a track of YouTube
+            SourceKind::Whisper => return None,
         }
         .into(),
     );

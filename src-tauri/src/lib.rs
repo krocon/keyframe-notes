@@ -56,6 +56,8 @@ pub fn run() {
             commands::load_production_rules,
             commands::save_production_rules,
             commands::pick_target_dir,
+            commands::pick_whisper_model,
+            commands::clear_whisper_model,
             commands::check_rows,
             commands::parse_url_lines,
             commands::start_job,

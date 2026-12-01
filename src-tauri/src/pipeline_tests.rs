@@ -61,9 +61,43 @@ if [ $analysis = yes ]; then
   cat "$here/frames.raw"
 else
   if [ -f "$here/frame-fail" ]; then exit 1; fi
+  case "$last" in *audio.wav) if [ -f "$here/audio-fail" ]; then echo "Stream map '0:a:0' matches no streams." >&2; exit 1; fi ;; esac
   printf 'JPEG %s' "$last" > "$last"
 fi
 "#;
+
+/// `whisper-cli` as whisper.cpp 1.9.6 behaves: words on stdout while it works, the result as
+/// `<--output-file>.json`, exit code 0 also when it did nothing.
+const WHISPER: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+printf '%s\n' "$*" >> "$here/whisper-calls.log"
+out=""; lang=""; prev=""
+for a in "$@"; do
+  case "$prev" in --output-file) out=$a ;; --language) lang=$a ;; esac
+  prev=$a
+done
+if [ -f "$here/whisper-exit3" ]; then echo "error: failed to initialize whisper context" >&2; exit 3; fi
+if [ -f "$here/whisper-unknown-language" ] && [ "$lang" != auto ]; then echo "error: unknown language '$lang'" >&2; exit 0; fi
+echo "[00:00:00.500 --> 00:00:00.900]   Willkommen"
+if [ -f "$here/whisper-hang" ]; then echo '{"transcription": [' > "$out.json"; touch "$here/whisper-started"; sleep 60; fi
+echo "[00:00:07.000 --> 00:00:07.400]   dritte."
+if [ ! -f "$here/whisper-no-json" ]; then cp "$here/whisper.json" "$out.json"; fi
+"#;
+
+const SPOKEN: [(u64, u64, &str); 11] = [
+    (500, 900, " Willkommen"),
+    (900, 1300, " zum"),
+    (1300, 1700, " Probevideo."),
+    (3100, 3500, " Hier"),
+    (3500, 3900, " die"),
+    (3900, 4300, " zweite"),
+    (4300, 4700, " Seite,"),
+    // spoken across the change to the third page at 6 s
+    (5000, 5400, " und"),
+    (6000, 6400, " jetzt"),
+    (6400, 6800, " die"),
+    (6800, 7200, " dritte."),
+];
 
 const VTT: &str = "WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nWillkommen zu diesem Probevideo über Ordner,\n\n\
 00:00:03.100 --> 00:00:05.000\nhier steht die zweite Seite mit ihrem eigenen Text.\n\n\
@@ -138,6 +172,32 @@ impl Fixture {
         }
     }
 
+    /// Puts a `whisper-cli` and a model file next to the other programs.
+    pub(crate) fn with_whisper(&self) -> Whisper {
+        let program = self.bin.join("whisper-cli");
+        std::fs::write(&program, WHISPER).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let model = self.bin.join("ggml-test ü.bin");
+        std::fs::write(&model, b"lmgg").unwrap();
+        std::fs::write(
+            self.bin.join("whisper.json"),
+            crate::transcript::whisper::tests::json("de", &SPOKEN),
+        )
+        .unwrap();
+        Whisper { program, model }
+    }
+
+    /// The video has no subtitles of its own language.
+    pub(crate) fn without_subtitles(&self) {
+        std::fs::write(
+            self.bin.join("probe.txt"),
+            PROBE
+                .replace("subs|de-DE", "subs|")
+                .replace("auto|de-orig, de, en", "auto|fr, en"),
+        )
+        .unwrap();
+    }
+
     pub(crate) fn flag(&self, name: &str, on: bool) {
         if on {
             std::fs::write(self.bin.join(name), "").unwrap();
@@ -153,12 +213,14 @@ impl Fixture {
                 ffmpeg: self.bin.join("ffmpeg"),
                 js_runtime: None,
             },
+            whisper: None,
             child_env: vec![("PATH".into(), "/usr/bin:/bin".into())],
             app_version: "0.1.0".into(),
             tool_versions: ToolVersions {
                 yt_dlp: "2026.11.23".into(),
                 ffmpeg: "9.1".into(),
                 js_runtime: String::new(),
+                whisper: String::new(),
             },
             max_height: 1080,
             slides: SlideParams::default(),
@@ -459,6 +521,326 @@ fn no_subtitles_means_no_transcript_and_no_ai() {
     assert_eq!(
         g.manifest("v").stage(StageId::Transcript).error.as_deref(),
         Some("subtitles_failed")
+    );
+}
+
+fn whisper_env(f: &Fixture, provider: Option<Arc<dyn AiProvider>>) -> Env {
+    let mut env = f.env(provider);
+    env.whisper = Some(f.with_whisper());
+    env.tool_versions.whisper = "1.9.6".into();
+    env
+}
+
+#[test]
+fn without_subtitles_the_speech_is_recognised_on_this_machine() {
+    let f = Fixture::new();
+    f.without_subtitles();
+    let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
+    let env = whisper_env(&f, Some(provider.clone()));
+    let (r, seen) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    let dir = f.dir("v");
+    let m = f.manifest("v");
+    assert_eq!(states(&m), [StageState::Done; 7]);
+    let t = m.stage(StageId::Transcript);
+    assert_eq!(t.extra["source"], "whisper");
+    assert_eq!(t.extra["track"], "de");
+    assert_eq!(
+        t.extra["model"], "ggml-test ü.bin",
+        "the name, never the path"
+    );
+    assert_eq!(t.extra["words"], 11);
+    assert_eq!(t.extra["segments"], 2);
+    assert_eq!(m.tools.whisper, "1.9.6");
+    assert!(
+        !files(&dir).iter().any(|n| n.starts_with('.')),
+        "no temp folder, no sound file left: {:?}",
+        files(&dir)
+    );
+    // how the programs were called
+    let ff = f.calls("ff-calls.log");
+    assert!(
+        ff.iter().any(|c| c.ends_with(
+            "-i video.webm -vn -sn -dn -map 0:a:0 -ac 1 -ar 16000 -c:a pcm_s16le -f wav .tmp/audio.wav"
+        )),
+        "{ff:?}"
+    );
+    assert_eq!(
+        f.calls("whisper-calls.log"),
+        [format!(
+            "--model {} --file .tmp/audio.wav --language de --output-json --output-file .tmp/whisper \
+             --max-len 1 --split-on-word --no-prints",
+            env.whisper.as_ref().unwrap().model.display()
+        )]
+    );
+    assert_eq!(
+        f.calls("yt-calls.log").len(),
+        2,
+        "no subtitle track was asked for"
+    );
+    // the words keep their times, and the notes split a sentence where the page changes
+    let json: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("transcript.json")).unwrap()).unwrap();
+    assert_eq!(json["source"], "whisper");
+    assert_eq!(json["segments"][0]["text"], "Willkommen zum Probevideo.");
+    assert_eq!(
+        json["segments"][0]["words"][1],
+        json!({ "start": 0.9, "end": 1.3, "text": "zum" })
+    );
+    assert_eq!(
+        json["segments"][1]["text"],
+        "Hier die zweite Seite, und jetzt die dritte."
+    );
+    let notes = std::fs::read_to_string(dir.join("notes.md")).unwrap();
+    assert!(notes.contains("![1](slides/0001_00-00-00.jpg)\n\nWillkommen zum Probevideo.\n"));
+    assert!(notes.contains("![2](slides/0002_00-00-03.jpg)\n\nHier die zweite Seite, und\n"));
+    assert!(notes.contains("![3](slides/0003_00-00-06.jpg)\n\njetzt die dritte.\n"));
+    assert!(
+        std::fs::read_to_string(dir.join("transcript.md"))
+            .unwrap()
+            .contains("**[00:00]** Willkommen zum Probevideo.")
+    );
+    // the AI got the recognised text, and the window saw the recogniser work
+    assert!(
+        provider.asked.lock().unwrap()[0]
+            .text
+            .contains("Hier die zweite Seite")
+    );
+    assert!(*seen.progress.lock().unwrap() >= 5);
+}
+
+#[test]
+fn subtitles_win_and_the_recogniser_is_not_started() {
+    let f = Fixture::new();
+    let (r, _) = f.run(&whisper_env(&f, None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(
+        f.manifest("v").stage(StageId::Transcript).extra["source"],
+        "youtubeManual"
+    );
+    assert!(f.calls("whisper-calls.log").is_empty());
+    assert!(
+        !f.calls("ff-calls.log")
+            .iter()
+            .any(|c| c.contains("audio.wav"))
+    );
+    // subtitles that cannot be loaded: the recogniser steps in
+    let g = Fixture::new();
+    g.flag("vtt", false);
+    let (r, _) = g.run(&whisper_env(&g, None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(
+        g.manifest("v").stage(StageId::Transcript).extra["source"],
+        "whisper"
+    );
+}
+
+#[test]
+fn a_recogniser_that_fails_is_reported_and_the_rest_runs() {
+    let transcript_of = |f: &Fixture| f.manifest("v").stage(StageId::Transcript).clone();
+    // exit code 0, but no result (an argument it does not know, a language it does not know)
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    f.flag("whisper-no-json", true);
+    let (r, _) = f.run(&env, "v");
+    let e = r.unwrap().unwrap();
+    assert_eq!(e.code, AppErrorCode::TranscribeFailed);
+    assert_eq!(e.message, "whisper-cli wrote no result");
+    assert_eq!(
+        transcript_of(&f).error.as_deref(),
+        Some("transcribe_failed")
+    );
+    let m = f.manifest("v");
+    assert_eq!(m.stage(StageId::Slides).state, StageState::Done);
+    assert_eq!(m.stage(StageId::Notes).state, StageState::Done);
+    assert_eq!(m.stage(StageId::Summary).state, StageState::Skipped);
+    let calls = f.calls("whisper-calls.log");
+    assert_eq!(calls.len(), 2, "asked again without naming the language");
+    assert!(calls[0].contains("--language de ") && calls[1].contains("--language auto "));
+    assert!(!f.dir("v").join("transcript.json").exists());
+    // a failed stage is tried again: now it works
+    f.flag("whisper-no-json", false);
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(transcript_of(&f).state, StageState::Done);
+    assert_eq!(
+        f.manifest("v").stage(StageId::Summary).state,
+        StageState::NeedsAi
+    );
+
+    // the model is no model: the program says so
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    f.flag("whisper-exit3", true);
+    let (r, _) = f.run(&env, "v");
+    let e = r.unwrap().unwrap();
+    assert_eq!(e.code, AppErrorCode::TranscribeFailed);
+    assert_eq!(e.message, "error: failed to initialize whisper context");
+
+    // the model file is gone: the program is not even started
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    std::fs::remove_file(&env.whisper.as_ref().unwrap().model).unwrap();
+    let (r, _) = f.run(&env, "v");
+    let e = r.unwrap().unwrap();
+    assert_eq!(e.code, AppErrorCode::TranscribeFailed);
+    assert_eq!(e.message, "The model file is missing");
+    assert!(f.calls("whisper-calls.log").is_empty());
+
+    // the video has no sound
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    f.flag("audio-fail", true);
+    let (r, _) = f.run(&env, "v");
+    let e = r.unwrap().unwrap();
+    assert_eq!(e.code, AppErrorCode::TranscribeFailed);
+    assert!(e.message.contains("matches no streams"));
+    assert!(f.calls("whisper-calls.log").is_empty());
+
+    // a result that is no JSON
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    std::fs::write(f.bin.join("whisper.json"), "{ \"transcription\": [").unwrap();
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(
+        r.unwrap().unwrap().message,
+        "The result cannot be read: Broken"
+    );
+}
+
+#[test]
+fn a_language_the_recogniser_does_not_know_and_a_video_without_speech() {
+    // the video names a language the program does not take: it finds it out itself
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    f.flag("whisper-unknown-language", true);
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(f.calls("whisper-calls.log").len(), 2);
+    assert_eq!(
+        f.manifest("v").stage(StageId::Transcript).extra["track"],
+        "de"
+    );
+
+    // the video does not say its language: asked with "auto", and what was detected is kept
+    let f = Fixture::new();
+    std::fs::write(
+        f.bin.join("probe.txt"),
+        PROBE
+            .replace("language|\"de\"", "language|null")
+            .replace("subs|de-DE", "subs|")
+            .replace("auto|de-orig, de, en", "auto|"),
+    )
+    .unwrap();
+    let env = whisper_env(&f, None);
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    let calls = f.calls("whisper-calls.log");
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].contains("--language auto "));
+    assert_eq!(f.manifest("v").video.language.as_deref(), Some("de"));
+
+    // nothing but music: no transcript, and that is no error
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    std::fs::write(
+        f.bin.join("whisper.json"),
+        crate::transcript::whisper::tests::json("de", &[(0, 9000, " [Musik]")]),
+    )
+    .unwrap();
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    let t = f.manifest("v").stage(StageId::Transcript).clone();
+    assert_eq!(
+        (t.state, t.reason.as_deref()),
+        (StageState::Missing, Some("no_speech"))
+    );
+}
+
+#[test]
+fn cancelling_the_recogniser_leaves_nothing_half_and_a_later_start_catches_up() {
+    let f = Fixture::new();
+    f.without_subtitles();
+    // first: no recogniser at all
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(
+        f.manifest("v").stage(StageId::Transcript).reason.as_deref(),
+        Some("no_subtitles")
+    );
+    // then one that is cancelled while it works
+    let env = whisper_env(&f, None);
+    f.flag("whisper-hang", true);
+    let cancel = Cancel::new();
+    let watcher = cancel_when(f.bin.join("whisper-started"), cancel.clone());
+    let start = Instant::now();
+    let r = run_video(&env, &f.target, "v", URL, &cancel, &Seen::default());
+    watcher.join().unwrap();
+    assert_eq!(r.unwrap_err().code, AppErrorCode::Cancelled);
+    assert!(
+        start.elapsed() < Duration::from_secs(15),
+        "the program was ended"
+    );
+    let dir = f.dir("v");
+    assert!(!dir.join(".tmp").exists(), "the half result is gone");
+    assert!(!dir.join("transcript.json").exists() && !dir.join("transcript.md").exists());
+    assert_eq!(
+        f.manifest("v").stage(StageId::Transcript).state,
+        StageState::Missing,
+        "the manifest still says what was true before"
+    );
+    // and one that finishes: the transcript is there, the notes get their text
+    f.flag("whisper-hang", false);
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    let m = f.manifest("v");
+    assert_eq!(m.stage(StageId::Transcript).state, StageState::Done);
+    assert_eq!(m.stage(StageId::Summary).state, StageState::NeedsAi);
+    assert!(
+        std::fs::read_to_string(dir.join("notes.md"))
+            .unwrap()
+            .contains("jetzt die dritte.")
+    );
+    assert_eq!(
+        f.calls("yt-calls.log").len(),
+        2,
+        "nothing was loaded again from the network"
+    );
+}
+
+#[test]
+fn the_recogniser_of_a_run_needs_a_program_that_answers_and_a_model() {
+    use crate::tools::{ToolState, ToolStatus, ToolsReport};
+    let mut report = ToolsReport {
+        whisper: ToolStatus {
+            state: ToolState::Ok,
+            version: Some("1.9.6".into()),
+            path: Some("/b/whisper-cli".into()),
+            name: None,
+            configured: false,
+        },
+        ..ToolsReport::default()
+    };
+    assert_eq!(
+        whisper_from(&report, "/m/ggml-base.bin"),
+        Some(Whisper {
+            program: "/b/whisper-cli".into(),
+            model: "/m/ggml-base.bin".into()
+        })
+    );
+    assert_eq!(whisper_from(&report, ""), None);
+    report.whisper.state = ToolState::Failed;
+    assert_eq!(whisper_from(&report, "/m/ggml-base.bin"), None);
+    assert_eq!(
+        whisper_from(&ToolsReport::default(), "/m/ggml-base.bin"),
+        None
     );
 }
 
@@ -892,9 +1274,17 @@ fn real_cancel() {
         &tool_env,
         crate::tools::today_days(),
     );
-    let (programs, tool_versions) = programs_from(&report).unwrap();
+    let (programs, mut tool_versions) = programs_from(&report).unwrap();
+    // `KN_WHISPER_MODEL=<file>`: videos without subtitles are recognised by whisper.cpp
+    let whisper = std::env::var("KN_WHISPER_MODEL")
+        .ok()
+        .and_then(|m| whisper_from(&report, &m));
+    if whisper.is_some() {
+        tool_versions.whisper = report.whisper.version.clone().unwrap_or_default();
+    }
     let env = Env {
         programs,
+        whisper,
         child_env: proc::child_env(&tool_env),
         app_version: "0.1.0".into(),
         tool_versions,
@@ -1004,9 +1394,17 @@ fn real_run() {
         &tool_env,
         crate::tools::today_days(),
     );
-    let (programs, tool_versions) = programs_from(&report).unwrap();
+    let (programs, mut tool_versions) = programs_from(&report).unwrap();
+    // `KN_WHISPER_MODEL=<file>`: videos without subtitles are recognised by whisper.cpp
+    let whisper = std::env::var("KN_WHISPER_MODEL")
+        .ok()
+        .and_then(|m| whisper_from(&report, &m));
+    if whisper.is_some() {
+        tool_versions.whisper = report.whisper.version.clone().unwrap_or_default();
+    }
     let env = Env {
         programs,
+        whisper,
         child_env: proc::child_env(&tool_env),
         app_version: "0.1.0".into(),
         tool_versions,

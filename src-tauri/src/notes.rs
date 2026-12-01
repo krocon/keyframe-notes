@@ -7,22 +7,38 @@ use crate::time::clock;
 use crate::transcript::{Segment, Transcript, heading_text};
 use serde::Serialize;
 
-/// The text of the segments that start in `[from, to)` seconds.
-fn text_between(segments: &[Segment], from: f64, to: f64) -> String {
-    segments
+/// The pieces a text is dealt out in: every word that has its own time, else the segment.
+fn pieces(segments: &[Segment]) -> Vec<(u64, &str)> {
+    let mut out = Vec::new();
+    for s in segments {
+        if s.words.is_empty() {
+            out.push((s.start_ms, s.text.as_str()));
+        } else {
+            out.extend(s.words.iter().map(|w| (w.start_ms, w.text.as_str())));
+        }
+    }
+    out
+}
+
+/// The text of the pieces that start in `[from, to)` seconds.
+fn text_between(pieces: &[(u64, &str)], from: f64, to: f64) -> String {
+    pieces
         .iter()
-        .filter(|s| {
-            let start = s.start_ms as f64 / 1000.0;
+        .filter(|(start_ms, _)| {
+            let start = *start_ms as f64 / 1000.0;
             start >= from && start < to
         })
-        .map(|s| s.text.as_str())
+        .map(|(_, text)| *text)
         .collect::<Vec<_>>()
         .join(" ")
 }
 
 /// For every slide the text spoken while its page stands (until the next slide appears);
-/// the first entry is the text before the first slide.
+/// the first entry is the text before the first slide. A segment that knows the time of its
+/// words is dealt out word by word – a sentence spoken across a page change is split there.
 pub fn texts_per_slide(slides: &[SlideInfo], segments: &[Segment]) -> (String, Vec<String>) {
+    let pieces = pieces(segments);
+    let segments = &pieces[..];
     let first = slides.first().map_or(f64::INFINITY, |s| s.time);
     let before = text_between(segments, 0.0, first);
     let texts = slides
@@ -144,11 +160,7 @@ mod tests {
             track: "de".into(),
             segments: parts
                 .iter()
-                .map(|(start, text)| Segment {
-                    start_ms: *start,
-                    end_ms: start + 900,
-                    text: (*text).into(),
-                })
+                .map(|(start, text)| Segment::new(*start, start + 900, *text))
                 .collect(),
         }
     }
@@ -186,6 +198,33 @@ mod tests {
     }
 
     #[test]
+    fn words_with_their_own_time_are_dealt_out_one_by_one() {
+        use crate::transcript::Word;
+        let word = |start: u64, text: &str| Word {
+            start_ms: start,
+            end_ms: start + 400,
+            text: text.into(),
+        };
+        let mut spoken = Segment::new(8_000, 12_000, "Das war eins, jetzt kommt zwei.");
+        spoken.words = vec![
+            word(8_000, "Das"),
+            word(8_500, "war"),
+            word(9_000, "eins,"),
+            word(10_000, "jetzt"),
+            word(10_500, "kommt"),
+            word(11_000, "zwei."),
+        ];
+        let slides = [slide(1, 5.0, 4.0), slide(2, 10.0, 4.0)];
+        let (before, texts) = texts_per_slide(&slides, &[spoken.clone()]);
+        assert_eq!(before, "");
+        assert_eq!(texts, ["Das war eins,", "jetzt kommt zwei."]);
+        // without the words the whole segment belongs to the slide it starts on
+        spoken.words.clear();
+        let (_, texts) = texts_per_slide(&slides, &[spoken]);
+        assert_eq!(texts, ["Das war eins, jetzt kommt zwei.", ""]);
+    }
+
+    #[test]
     fn slides_without_text_and_text_without_slides() {
         let slides = [slide(1, 0.0, 3.0), slide(2, 5.0, 3.0)];
         let md = notes_markdown("T", &slides, None);
@@ -214,11 +253,7 @@ mod tests {
         let big = Transcript {
             source: SourceKind::YoutubeManual,
             track: "de-DE".into(),
-            segments: vec![Segment {
-                start_ms: 0,
-                end_ms: 1,
-                text: "w ".repeat(3521),
-            }],
+            segments: vec![Segment::new(0, 1, "w ".repeat(3521))],
         };
         assert_eq!(
             numbers(1468.0, None, (0, 0), Some(&big), &[]).words_per_minute,
