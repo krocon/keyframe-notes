@@ -11,6 +11,7 @@ pub mod ffprobe;
 pub mod fs_atomic;
 pub mod jobs;
 pub mod manifest;
+pub mod navigation;
 pub mod notes;
 pub mod pipeline;
 pub mod platform;
@@ -33,6 +34,16 @@ pub fn run() {
     use tauri::Manager;
     tauri::Builder::default()
         .manage(commands::AppState::default())
+        // the window shows the app and nothing else, whatever is dropped on it or sends it away
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("stay")
+                .on_navigation(|webview, url| {
+                    let config = webview.app_handle().config();
+                    let dev_url = config.build.dev_url.as_ref().filter(|_| tauri::is_dev());
+                    navigation::stays_in_app(url, dev_url)
+                })
+                .build(),
+        )
         // slide pictures: only through a token that `load_result` handed out
         .register_asynchronous_uri_scheme_protocol(result::SCHEME, |ctx, request, responder| {
             use std::sync::atomic::Ordering;
@@ -64,6 +75,7 @@ pub fn run() {
             commands::clear_whisper_model,
             commands::check_rows,
             commands::parse_url_lines,
+            commands::parse_dropped_links,
             commands::start_job,
             commands::cancel_job,
             commands::load_result,

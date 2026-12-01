@@ -20,7 +20,7 @@ use crate::settings::{self, AiProviderKind, Settings, SettingsFile};
 use crate::sources::{self, Picked, PickedFiles};
 use crate::target::{self, RowCheck, RowInput};
 use crate::tools::{self, ToolsReport};
-use crate::urls::{self, MAX_URLS, UrlLines};
+use crate::urls::{self, DropInput, DroppedLinks, MAX_URLS, UrlLines};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use tauri::ipc::Channel;
@@ -283,6 +283,14 @@ pub async fn check_rows(
 pub async fn parse_url_lines(text: String) -> Result<UrlLines, AppError> {
     too_much(&text)?;
     Ok(urls::parse_lines(&text))
+}
+
+/// The links in what was dragged from a browser onto the window (design 007): every URL
+/// checked like a pasted one, with the name its title suggests. No network, no disk.
+#[tauri::command]
+pub async fn parse_dropped_links(drop: DropInput) -> Result<DroppedLinks, AppError> {
+    urls::parse_dropped(&drop)
+        .ok_or_else(|| AppError::new(AppErrorCode::TooMany, "What was dropped is too much", None))
 }
 
 fn provider_of(
