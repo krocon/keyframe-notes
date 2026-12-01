@@ -1,5 +1,5 @@
 import { ResultsApi } from '../app/core/results/results-api';
-import { ArtefactKind, VideoResult } from '../app/core/results/results.models';
+import { ArtefactKind, EditableKind, VideoResult } from '../app/core/results/results.models';
 import { STAGE_IDS, StageId } from '../app/core/jobs/jobs.models';
 
 export function result(over: Partial<VideoResult> = {}): VideoResult {
@@ -16,8 +16,24 @@ export function result(over: Partial<VideoResult> = {}): VideoResult {
     language: 'de',
     stages,
     slides: [
-      { n: 1, time: 0, standSeconds: 4, imageUrl: 'knslide://localhost/KN1', text: 'Erster Text.' },
-      { n: 2, time: 42, standSeconds: 9.5, imageUrl: 'knslide://localhost/KN2', text: '' },
+      {
+        n: 1,
+        time: 0,
+        standSeconds: 4,
+        imageUrl: 'knslide://localhost/KN1',
+        thumbUrl: 'knslide://localhost/KN1t',
+        text: 'Erster Text.',
+        excluded: false,
+      },
+      {
+        n: 2,
+        time: 42,
+        standSeconds: 9.5,
+        imageUrl: 'knslide://localhost/KN2',
+        thumbUrl: 'knslide://localhost/KN2t',
+        text: '',
+        excluded: false,
+      },
     ],
     numbers: {
       durationSeconds: 1468,
@@ -37,6 +53,7 @@ export function result(over: Partial<VideoResult> = {}): VideoResult {
       'summaryRequest',
       'remakeRequest',
     ],
+    edited: [],
     ...over,
   };
 }
@@ -59,6 +76,13 @@ export class FakeResultsApi extends ResultsApi {
     reject(e: unknown): void;
   }[] = [];
   readonly shown: { targetDir: string; targetName: string | null }[] = [];
+  /** What the folder holds for the calls that change it – they answer with it. */
+  folder: VideoResult = result();
+  readonly excludedCalls: { numbers: readonly number[]; excluded: boolean }[] = [];
+  readonly saved: { targetName: string; kind: EditableKind; text: string }[] = [];
+  rewrites = 0;
+  /** Thrown by the calls that change the folder. */
+  error: unknown = null;
 
   load(targetDir: string, targetName: string): Promise<VideoResult | null> {
     return new Promise((resolve, reject) =>
@@ -72,5 +96,51 @@ export class FakeResultsApi extends ResultsApi {
 
   async showFolder(targetDir: string, targetName: string | null): Promise<void> {
     this.shown.push({ targetDir, targetName });
+  }
+
+  async setSlidesExcluded(
+    _targetDir: string,
+    _targetName: string,
+    numbers: readonly number[],
+    excluded: boolean,
+  ): Promise<VideoResult | null> {
+    if (this.error) {
+      throw this.error;
+    }
+    this.excludedCalls.push({ numbers, excluded });
+    this.folder = {
+      ...this.folder,
+      slides: this.folder.slides.map((s) => (numbers.includes(s.n) ? { ...s, excluded } : s)),
+    };
+    return this.folder;
+  }
+
+  async rewriteNotes(): Promise<VideoResult | null> {
+    if (this.error) {
+      throw this.error;
+    }
+    this.rewrites++;
+    this.folder = { ...this.folder, edited: this.folder.edited.filter((k) => k !== 'notes') };
+    return this.folder;
+  }
+
+  async save(
+    _targetDir: string,
+    targetName: string,
+    kind: EditableKind,
+    text: string,
+  ): Promise<VideoResult | null> {
+    if (this.error) {
+      throw this.error;
+    }
+    this.saved.push({ targetName, kind, text });
+    const stages = { ...this.folder.stages, [kind]: { state: 'done' as const } };
+    this.folder = {
+      ...this.folder,
+      stages,
+      artefacts: [...new Set([...this.folder.artefacts, kind])],
+      edited: [...new Set([...this.folder.edited, kind])],
+    };
+    return this.folder;
   }
 }

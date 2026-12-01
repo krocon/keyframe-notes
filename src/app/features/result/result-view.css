@@ -82,3 +82,28 @@
   margin: 0;
   color: var(--color-muted);
 }
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-height: var(--control-height);
+}
+
+.views {
+  display: flex;
+  gap: 2px;
+
+  & .tab[aria-checked='true'] {
+    border-color: var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-weight: 600;
+  }
+}
+
+.count {
+  color: var(--color-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}

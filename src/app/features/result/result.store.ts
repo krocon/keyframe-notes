@@ -1,8 +1,14 @@
 import { computed, effect, inject, Injectable, signal, untracked } from '@angular/core';
-import { AppError, describeAppError, toAppError } from '../../core/error/app-error';
+import { AppError, describeAppError, errorText, toAppError } from '../../core/error/app-error';
 import { StageId } from '../../core/jobs/jobs.models';
 import { ResultsApi } from '../../core/results/results-api';
-import { ArtefactKind, VideoResult } from '../../core/results/results.models';
+import {
+  ArtefactKind,
+  EDITABLE_KINDS,
+  EditableKind,
+  SlideView,
+  VideoResult,
+} from '../../core/results/results.models';
 import { APP_ERROR_CODES, AppErrorCode } from '../../core/error/app-error';
 import { VideosStore } from '../videos/videos.store';
 import { RESULT_TEXTS } from './result-texts';
@@ -20,6 +26,21 @@ const TEXT_TABS: Readonly<Record<TextTab, { stage: StageId; request?: ArtefactKi
 };
 
 export type ResultState = 'none' | 'loading' | 'missing' | 'ready' | 'error';
+
+/** How the tab "Slides" shows them: with their text, or many small pictures at once. */
+export type SlidesView = 'table' | 'grid';
+
+/** A text being edited: where it started, and what it is now. */
+export interface Draft {
+  readonly tab: EditableKind;
+  /** The text the editor was opened with – it must not change while the user types. */
+  readonly start: string;
+  readonly text: string;
+}
+
+function editable(tab: ResultTab): tab is EditableKind {
+  return (EDITABLE_KINDS as readonly string[]).includes(tab);
+}
 
 /** What a text tab shows. */
 export type TextPanel =
@@ -49,12 +70,61 @@ export class ResultStore {
   private readonly _result = signal<VideoResult | null>(null);
   private readonly _error = signal<AppError | null>(null);
   private readonly _panel = signal<TextPanel>({ kind: 'loading' });
+  private readonly _slidesView = signal<SlidesView>('table');
+  private readonly _currentSlide = signal<SlideView | null>(null);
+  private readonly _draft = signal<Draft | null>(null);
+  private readonly _saving = signal(false);
+  private readonly _actionError = signal<string | null>(null);
 
   readonly tab = this._tab.asReadonly();
   readonly state = this._state.asReadonly();
   readonly result = this._result.asReadonly();
   readonly error = this._error.asReadonly();
   readonly panel = this._panel.asReadonly();
+  readonly slidesView = this._slidesView.asReadonly();
+  /** The slide whose tile has the focus in the grid – what "Sort out" acts on. */
+  readonly currentSlide = this._currentSlide.asReadonly();
+  /** A change is being written. */
+  readonly saving = this._saving.asReadonly();
+  /** Why the last change did not work. */
+  readonly actionError = this._actionError.asReadonly();
+
+  /** A job runs: Rust would refuse every change (it holds the manifest of the folder). */
+  readonly locked = computed(() => this.videos.busy());
+  /** The slides that are not sorted out – what the table shows. */
+  readonly keptSlides = computed(() => (this._result()?.slides ?? []).filter((s) => !s.excluded));
+  readonly excludedCount = computed(
+    () => (this._result()?.slides ?? []).filter((s) => s.excluded).length,
+  );
+  /** The notes were edited by hand: they no longer follow the slides. */
+  readonly notesEdited = computed(() => this._result()?.edited.includes('notes') ?? false);
+  /** The text of the tab in use was saved by hand. */
+  readonly edited = computed(() => {
+    const tab = this._tab();
+    return editable(tab) && (this._result()?.edited.includes(tab) ?? false);
+  });
+  /** The draft of the tab in use, when it is being edited. */
+  readonly draft = computed(() => {
+    const d = this._draft();
+    return d && d.tab === this._tab() ? d : null;
+  });
+  /**
+   * What "Edit" would do in the tab in use: `edit` an existing text, `paste` the answer of
+   * another AI where only the request is there – or nothing.
+   */
+  readonly editMode = computed<'edit' | 'paste' | null>(() => {
+    const tab = this._tab();
+    const result = this._result();
+    if (!editable(tab) || !result || this._state() !== 'ready' || this.locked() || this.draft()) {
+      return null;
+    }
+    const panel = this._panel();
+    if (panel.kind === 'text' && !panel.isRequest) {
+      return 'edit';
+    }
+    // a summary or remake prompt that no AI wrote can be written or pasted by hand
+    return tab !== 'notes' && panel.kind !== 'loading' ? 'paste' : null;
+  });
 
   /** The folder to read: name and target folder, and how far a job got with the row. */
   private readonly source = computed(
@@ -94,6 +164,91 @@ export class ResultStore {
     this._tab.set(tab);
   }
 
+  setSlidesView(view: SlidesView): void {
+    this._slidesView.set(view);
+    this._currentSlide.set(null);
+  }
+
+  setCurrentSlide(slide: SlideView | null): void {
+    this._currentSlide.set(slide);
+  }
+
+  /** Runs a change of the folder; the store then holds what Rust says is in it. */
+  private async change(
+    run: (dir: string, name: string) => Promise<VideoResult | null>,
+  ): Promise<boolean> {
+    const source = this.source();
+    if (!source || this.locked() || this._saving()) {
+      return false;
+    }
+    this._saving.set(true);
+    this._actionError.set(null);
+    try {
+      const result = await run(source.dir, source.name);
+      // the answer belongs to the folder it was asked for
+      if (this.source()?.name === source.name && this.source()?.dir === source.dir) {
+        this._result.set(result);
+        this._state.set(result ? 'ready' : 'missing');
+        const current = this._currentSlide();
+        if (current) {
+          this._currentSlide.set(result?.slides.find((s) => s.n === current.n) ?? null);
+        }
+      }
+      this._saving.set(false);
+      return true;
+    } catch (err) {
+      this._actionError.set(errorText(toAppError(err)));
+      this._saving.set(false);
+      return false;
+    }
+  }
+
+  /** Sorts a slide out, or takes it back in. Nothing is deleted. */
+  async toggleSlide(slide: SlideView): Promise<void> {
+    await this.change((dir, name) =>
+      this.api.setSlidesExcluded(dir, name, [slide.n], !slide.excluded),
+    );
+  }
+
+  /** Writes the notes again from the slides – also over notes that were edited by hand. */
+  async rewriteNotes(): Promise<void> {
+    await this.change((dir, name) => this.api.rewriteNotes(dir, name));
+  }
+
+  /** "Edit" / "Paste answer": the text of the tab in use becomes a draft. */
+  startEdit(): void {
+    const mode = this.editMode();
+    const tab = this._tab();
+    if (!mode || !editable(tab)) {
+      return;
+    }
+    const panel = this._panel();
+    const start = mode === 'edit' && panel.kind === 'text' ? panel.text : '';
+    this._draft.set({ tab, start, text: start });
+    this._actionError.set(null);
+  }
+
+  setDraft(text: string): void {
+    this._draft.update((d) => (d ? { ...d, text } : d));
+  }
+
+  discardDraft(): void {
+    this._draft.set(null);
+    this._actionError.set(null);
+  }
+
+  /** "Save": the draft goes to Rust; from then on no run writes over this text. */
+  async saveDraft(): Promise<void> {
+    const draft = this.draft();
+    if (!draft || draft.text.trim() === '') {
+      return;
+    }
+    const saved = await this.change((dir, name) => this.api.save(dir, name, draft.tab, draft.text));
+    if (saved) {
+      this._draft.set(null);
+    }
+  }
+
   private async load(source: { dir: string; name: string } | null): Promise<void> {
     const mine = ++this.sequence;
     if (!source) {
@@ -105,6 +260,9 @@ export class ResultStore {
     if (this._result()?.targetName !== source.name) {
       this._result.set(null);
       this._state.set('loading');
+      this._draft.set(null);
+      this._currentSlide.set(null);
+      this._actionError.set(null);
     }
     try {
       const result = await this.api.load(source.dir, source.name);

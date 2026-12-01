@@ -100,7 +100,7 @@ export class SlideTable {
       const slides = this.slides();
       if (api) {
         untracked(() => {
-          this.pictures.clear(); // another folder, or new addresses for the same one
+          // a picture that is the same keeps its address: the cache needs no clearing
           api.setRows([...slides]);
           api.repaintHard();
         });
@@ -129,7 +129,7 @@ export class SlideTable {
       col('imageUrl', t.colPicture, px(170), (cell, s, dom) => {
         // TODO(guiexpert): the table builds every visible cell again on each scroll step; once it
         // keeps the cells of rows that stay in view, this cache of elements can go.
-        const img = this.pictures.get(s.imageUrl, () => dom.createElement<HTMLImageElement>('img'));
+        const img = this.pictures.get(s.thumbUrl, () => dom.createElement<HTMLImageElement>('img'));
         img.alt = RESULT_TEXTS.slideAlt(s.n);
         dom.addClass(cell, 'kn-slide-picture');
         dom.appendChild(cell, img);

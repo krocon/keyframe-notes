@@ -26,7 +26,12 @@ export interface SlideView {
   readonly standSeconds: number;
   /** An opaque address from Rust – used as the source of an image, never taken apart. */
   readonly imageUrl: string;
+  /** The small picture for tables and grids – opaque like `imageUrl`. */
+  readonly thumbUrl: string;
+  /** Empty for a slide that is sorted out: its text belongs to the slide before. */
   readonly text: string;
+  /** The user sorted the slide out: still on disk, no part of notes, numbers or AI requests. */
+  readonly excluded: boolean;
 }
 
 /** Rust `notes::Numbers`. */
@@ -53,4 +58,10 @@ export interface VideoResult {
   readonly slides: readonly SlideView[];
   readonly numbers: Numbers | null;
   readonly artefacts: readonly ArtefactKind[];
+  /** The texts the user saved by hand – no run writes over them. */
+  readonly edited: readonly ArtefactKind[];
 }
+
+/** The texts that can be edited and saved (Rust `edit::stage_of`). */
+export const EDITABLE_KINDS = ['notes', 'summary', 'remakePrompt'] as const;
+export type EditableKind = (typeof EDITABLE_KINDS)[number];

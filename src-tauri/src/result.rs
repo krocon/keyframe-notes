@@ -113,35 +113,66 @@ pub struct SlideTokens {
     inner: Mutex<TokenMap>,
 }
 
+/// What a file was when its token was handed out: size and time of its last change.
+type Stamp = Option<(u64, std::time::SystemTime)>;
+
+fn stamp(file: &Path) -> Stamp {
+    let m = std::fs::symlink_metadata(file).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+struct Issued {
+    file: PathBuf,
+    stamp: Stamp,
+    token: String,
+}
+
 #[derive(Default)]
 struct TokenMap {
     by_token: HashMap<String, PathBuf>,
-    /// Folder → its tokens, oldest folder first.
-    folders: VecDeque<(PathBuf, Vec<String>)>,
+    /// Folder → what was handed out for it, oldest folder first.
+    folders: VecDeque<(PathBuf, Vec<Issued>)>,
 }
 
 impl SlideTokens {
-    /// New tokens for the slide files of `dir`; its older ones stop working.
+    /// The tokens for the slide files of `dir`, in the order of `files`. A file that is the
+    /// same as at the last call (path, size, time of change) keeps its token – its address in
+    /// the window stays, and nothing is loaded again. Every other token of the folder stops
+    /// working: a picture that was written anew gets a new address.
     fn issue(&self, dir: &Path, files: &[PathBuf]) -> Vec<String> {
         let mut m = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(i) = m.folders.iter().position(|(d, _)| d == dir) {
-            let (_, old) = m.folders.remove(i).unwrap_or_default();
-            for t in old {
-                m.by_token.remove(&t);
-            }
-        }
+        let mut old = match m.folders.iter().position(|(d, _)| d == dir) {
+            Some(i) => m.folders.remove(i).map(|(_, v)| v).unwrap_or_default(),
+            None => Vec::new(),
+        };
         while m.folders.len() >= MAX_FOLDERS {
-            if let Some((_, old)) = m.folders.pop_front() {
-                for t in old {
-                    m.by_token.remove(&t);
+            if let Some((_, gone)) = m.folders.pop_front() {
+                for i in gone {
+                    m.by_token.remove(&i.token);
                 }
             }
         }
-        let tokens: Vec<String> = files.iter().map(|_| new_marker()).collect();
-        for (t, f) in tokens.iter().zip(files) {
-            m.by_token.insert(t.clone(), f.clone());
+        let mut issued = Vec::with_capacity(files.len());
+        for file in files {
+            let now = stamp(file);
+            let kept = old
+                .iter()
+                .position(|i| &i.file == file && now.is_some() && i.stamp == now)
+                .map(|i| old.swap_remove(i));
+            issued.push(kept.unwrap_or_else(|| Issued {
+                file: file.clone(),
+                stamp: now,
+                token: new_marker(),
+            }));
         }
-        m.folders.push_back((dir.to_path_buf(), tokens.clone()));
+        for i in old {
+            m.by_token.remove(&i.token);
+        }
+        let tokens: Vec<String> = issued.iter().map(|i| i.token.clone()).collect();
+        for i in &issued {
+            m.by_token.insert(i.token.clone(), i.file.clone());
+        }
+        m.folders.push_back((dir.to_path_buf(), issued));
         tokens
     }
 
@@ -436,9 +467,19 @@ mod tests {
         ] {
             assert_eq!(tokens.serve(bad), None, "{bad}");
         }
-        // loading again: new tokens, the old ones stop working
+        // loading again: a picture that is the same keeps its address – nothing flickers
+        let again = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+        assert_eq!(again.slides[0].image_url, r.slides[0].image_url);
+        assert!(tokens.serve(&format!("/{token}")).is_some());
+        // a picture that was written anew gets a new address, and the old one stops working
+        std::fs::write(
+            f.dir("v ü").join("slides/0001_00-00-00.jpg"),
+            "another picture",
+        )
+        .unwrap();
         let again = load_result(&t, "v ü", &tokens).unwrap().unwrap();
         assert_ne!(again.slides[0].image_url, r.slides[0].image_url);
+        assert_eq!(again.slides[1].image_url, r.slides[1].image_url);
         assert_eq!(tokens.serve(&format!("/{token}")), None);
         // the wire format
         let json = serde_json::to_value(&again).unwrap();

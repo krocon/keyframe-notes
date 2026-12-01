@@ -4,7 +4,8 @@ import { locale } from '../../core/i18n/i18n';
 import { ClipboardApi } from '../../core/os/clipboard';
 import { TextView } from '../../shared/text-view/text-view';
 import { RESULT_TEXTS } from './result-texts';
-import { RESULT_TABS, ResultStore, ResultTab } from './result.store';
+import { RESULT_TABS, ResultStore, ResultTab, SlidesView } from './result.store';
+import { SlideGrid } from './slide-grid';
 import { SlideTable } from './slide-table';
 
 /**
@@ -14,7 +15,7 @@ import { SlideTable } from './slide-table';
  */
 @Component({
   selector: 'app-result-view',
-  imports: [SlideTable, TextView],
+  imports: [SlideGrid, SlideTable, TextView],
   template: `
     <div class="head">
       <h2>{{ store.name() ? t.headingOf(store.name()!) : t.heading }}</h2>
@@ -61,27 +62,139 @@ import { SlideTable } from './slide-table';
           <p class="hint problem" role="alert">{{ errorText() }}</p>
         }
         @case ('ready') {
+          @if (store.actionError(); as problem) {
+            <p class="problem" role="alert">{{ problem }}</p>
+          }
           @if (store.tab() === 'slides') {
-            <app-slide-table [slides]="store.result()?.slides ?? []" />
+            @let all = store.result()?.slides ?? [];
+            <div class="bar">
+              <div class="views" role="radiogroup" [attr.aria-label]="t.slidesView">
+                @for (view of views; track view) {
+                  <button
+                    type="button"
+                    role="radio"
+                    class="tab"
+                    [attr.aria-checked]="store.slidesView() === view"
+                    (click)="store.setSlidesView(view)"
+                  >
+                    <i
+                      class="fa"
+                      [class]="view === 'grid' ? 'fa-th' : 'fa-list'"
+                      aria-hidden="true"
+                    ></i>
+                    {{ view === 'grid' ? t.viewGrid : t.viewTable }}
+                  </button>
+                }
+              </div>
+              <span class="count" role="status">{{
+                t.slidesCount(store.keptSlides().length, all.length, store.excludedCount())
+              }}</span>
+              <span class="spacer"></span>
+              @if (store.slidesView() === 'grid') {
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="!store.currentSlide() || store.locked() || store.saving()"
+                  (click)="toggleCurrent()"
+                >
+                  <i
+                    class="fa"
+                    [class]="store.currentSlide()?.excluded ? 'fa-undo' : 'fa-ban'"
+                    aria-hidden="true"
+                  ></i>
+                  {{ store.currentSlide()?.excluded ? t.include : t.exclude }}
+                </button>
+              }
+            </div>
+            @if (store.locked()) {
+              <p class="note">{{ t.lockedByJob }}</p>
+            } @else if (store.notesEdited() && store.excludedCount() > 0) {
+              <p class="note">
+                {{ rewriteAsked() ? t.rewriteAsk : t.notesEdited }}
+                @if (rewriteAsked()) {
+                  <button type="button" class="btn" (click)="rewrite()">{{ t.rewriteYes }}</button>
+                  <button type="button" class="btn" (click)="rewriteAsked.set(false)">
+                    {{ t.rewriteNo }}
+                  </button>
+                } @else {
+                  <button type="button" class="btn" (click)="rewriteAsked.set(true)">
+                    {{ t.rewriteNotes }}
+                  </button>
+                }
+              </p>
+            } @else if (store.slidesView() === 'grid') {
+              <p class="note">{{ t.gridHint }}</p>
+            }
+            @if (store.slidesView() === 'grid') {
+              <app-slide-grid
+                [slides]="all"
+                (currentSlide)="store.setCurrentSlide($event)"
+                (toggleSlide)="store.toggleSlide($event)"
+              />
+            } @else {
+              <app-slide-table [slides]="store.keptSlides()" />
+            }
           } @else {
             @let panel = store.panel();
-            @if (panel.kind === 'text') {
-              @if (panel.note) {
-                <p class="note">
-                  {{ panel.note }}
-                  <button type="button" class="btn" (click)="copy(panel.text)">
-                    <i class="fa fa-clipboard" aria-hidden="true"></i> {{ t.copy }}
-                  </button>
-                  @if (copied()) {
-                    <span role="status">{{ t.copied }}</span>
-                  }
-                </p>
-              }
-              <app-text-view [value]="panel.text" [label]="t.tabs[store.tab()]" />
-            } @else if (panel.kind === 'message') {
-              <p class="hint">{{ panel.text }}</p>
+            @if (store.draft(); as draft) {
+              <div class="bar">
+                <span class="note">{{ draft.start === '' ? t.pasteHint : '' }}</span>
+                <span class="spacer"></span>
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  [disabled]="store.saving() || draft.text.trim() === ''"
+                  (click)="store.saveDraft()"
+                >
+                  <i class="fa fa-check" aria-hidden="true"></i> {{ t.save }}
+                </button>
+                <button type="button" class="btn" (click)="store.discardDraft()">
+                  {{ t.discard }}
+                </button>
+              </div>
+              <app-text-view
+                [value]="draft.start"
+                [readonly]="false"
+                [label]="t.tabs[store.tab()]"
+                (valueChange)="store.setDraft($event)"
+              />
             } @else {
-              <p class="hint" role="status">{{ t.loading }}</p>
+              @if (store.editMode(); as mode) {
+                <div class="bar">
+                  @if (store.edited()) {
+                    <span class="note">
+                      <i class="fa fa-pencil" aria-hidden="true"></i> {{ t.editedByHand }}
+                    </span>
+                  }
+                  <span class="spacer"></span>
+                  <button type="button" class="btn" (click)="store.startEdit()">
+                    <i
+                      class="fa"
+                      [class]="mode === 'paste' ? 'fa-paste' : 'fa-pencil'"
+                      aria-hidden="true"
+                    ></i>
+                    {{ mode === 'paste' ? t.paste : t.edit }}
+                  </button>
+                </div>
+              }
+              @if (panel.kind === 'text') {
+                @if (panel.note) {
+                  <p class="note">
+                    {{ panel.note }}
+                    <button type="button" class="btn" (click)="copy(panel.text)">
+                      <i class="fa fa-clipboard" aria-hidden="true"></i> {{ t.copy }}
+                    </button>
+                    @if (copied()) {
+                      <span role="status">{{ t.copied }}</span>
+                    }
+                  </p>
+                }
+                <app-text-view [value]="panel.text" [label]="t.tabs[store.tab()]" />
+              } @else if (panel.kind === 'message') {
+                <p class="hint">{{ panel.text }}</p>
+              } @else {
+                <p class="hint" role="status">{{ t.loading }}</p>
+              }
             }
           }
         }
@@ -97,6 +210,9 @@ export class ResultView {
   protected readonly t = RESULT_TEXTS;
   protected readonly tabs = RESULT_TABS;
   protected readonly copied = signal(false);
+  protected readonly views: readonly SlidesView[] = ['table', 'grid'];
+  /** "Write the notes again" was pressed once: now it asks. */
+  protected readonly rewriteAsked = signal(false);
 
   protected readonly numbers = computed(() => {
     const n = this.store.result()?.numbers;
@@ -134,6 +250,19 @@ export class ResultView {
     (evt.currentTarget as HTMLElement).parentElement
       ?.querySelector<HTMLElement>(`#kn-tab-${to}`)
       ?.focus();
+  }
+
+  /** The button of the grid: the slide whose tile has the focus. */
+  protected toggleCurrent(): void {
+    const slide = this.store.currentSlide();
+    if (slide) {
+      void this.store.toggleSlide(slide);
+    }
+  }
+
+  protected rewrite(): void {
+    this.rewriteAsked.set(false);
+    void this.store.rewriteNotes();
   }
 
   protected async copy(text: string): Promise<void> {
