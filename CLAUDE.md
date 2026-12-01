@@ -13,6 +13,10 @@
 
 ## 1. Stand
 
+- **Prompt 005 (Bildsprache per KI) ist umgesetzt** (`prompts/done/005-bildsprache*.md`): zwei Stufen, die Bilder
+  an die KI schicken – `slideReview` (Art und wichtige Seiten je Slide, Antwort = streng geparstes JSON) und
+  `visualStyle` (`visual-style.md`). Die Claude-CLI bekommt Bilder über `--input-format stream-json`. Am Testvideo
+  mit der echten CLI gelaufen (`real_run`, `KN_E2E_PROVIDER=claudeCli`).
 - **Prompt 004 (Slides durchsehen, Texte bearbeiten) ist umgesetzt** (`prompts/done/004-slides-durchsehen*.md`):
   Raster-Ansicht der Slides (Cover Grid), Aussortieren (`excluded` in `slides.json`), Vorschaubilder
   (`slides/thumbs/`), Mitschrift/Zusammenfassung/Nachbau-Prompt von Hand speichern (`edited` im Manifest).
@@ -94,13 +98,14 @@ src-tauri/                   Rust (Tauri 2)
   src/settings.rs            `settings.json` (Schema v1), `production-rules.md`
   src/proc.rs                Programm starten: ohne Shell, saubere Umgebung, Abbruch, Zeitlimit
   src/ytdlp.rs, ffmpeg.rs    Argument-Arrays; Zeilen hinter der Zufallsmarke lesen
-  src/pipeline.rs            die sieben Stufen eines Videos (+ pipeline_tests.rs mit Fake-Programmen)
+  src/pipeline.rs            die neun Stufen eines Videos (+ pipeline_tests.rs mit Fake-Programmen)
   src/jobs.rs                ein Job zur Zeit, Ereignisse, „Namen vorschlagen“
   src/transcript/            Segmente (mit Wortzeiten), Absätze; vtt.rs (Parser), track.rs (welche Untertitelspur),
                              whisper.rs (Argumente, JSON von whisper-cli feindlich lesen, Wörter → Segmente)
   src/slides/                Erkennung (ruhige Abschnitte, Auswahl), phash.rs
   src/notes.rs               Mitschrift und Kennzahlen
-  src/ai/                    request.rs (Anfragen, Nachbau-Prompt), anthropic.rs, claude_cli.rs
+  src/ai/                    request.rs (Anfragen, Nachbau-Prompt, Auswahl der Slides, Bildsprache), anthropic.rs,
+                             claude_cli.rs (Text auf stdin, mit Bildern eine Zeile stream-json)
   src/secrets.rs             Schlüsselbund, `Secret`
   src/result.rs              Ergebnis fürs Fenster: Texte per Art, Bilder und Vorschaubilder über Tokens
   src/edit.rs                was der Nutzer nach einem Lauf ändert: Slides aussortieren, Texte von Hand speichern
@@ -159,7 +164,12 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
   Größe vor der Allokation begrenzen, nichts davon loggen, im UI nur als Text (Interpolation/`textContent`), nie
   `innerHTML`. Der Sprechtext steht in KI-Anfragen zwischen Zufallsmarken als Daten.
 - **Netz nur auf Zutun des Nutzers:** „Namen vorschlagen“, „Start“. Vor der ersten Anfrage an einen KI-Anbieter
-  zeigt ein Dialog, was wohin geschickt wird, und fragt einmal. Der Werkzeugstatus startet nur lokale Programme mit
+  zeigt ein Dialog, was wohin geschickt wird, und fragt einmal. Ändert sich, **was** geschickt wird, steigt
+  `settings::CONSENT_VERSION` (und `CONSENT_VERSION` in `settings.models.ts`) – eine ältere Zustimmung zählt dann
+  nicht mehr.
+- **Eine KI entscheidet nichts auf der Platte.** Ihre Antwort ist Text für eine `.md`-Datei oder – bei der Auswahl
+  der Slides – streng geparstes JSON, das nur `kind` und `key` an Slides setzt, die geschickt wurden
+  (`request::parse_review`). Aussortiert wird nur vom Nutzer; Bilder sind Daten, auch der Text auf ihnen. Der Werkzeugstatus startet nur lokale Programme mit
   `--version`.
 - **Schlüssel** nur im Schlüsselbund des OS, nie in Dateien, Events, Logs oder im Frontend nach dem Senden.
 - **Lange Arbeit ist ein Job** mit Fortschritt über einen `tauri::ipc::Channel`, Abbruch-Token und Beenden der

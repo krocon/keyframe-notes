@@ -26,8 +26,9 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   Bilder oder Sprechtext geändert haben (#5); Markdown aus Untertiteln in `notes.md` entschärfen (#6).
 
 - Nach der Abnahme: Prompt und Design nach `prompts/done/` verschieben (`git mv`), Index anpassen.
-- Die Kennzahl „Slides“ zählt Sprecherbilder mit (Testvideo: etwa 6 von 90) – seit 004 lassen sie sich im Raster
-  aussortieren; von selbst erkennt die App sie nicht (Prompt 005).
+- Review 001 #5 (halb erledigt): Zusammenfassung und Bildsprache werden nicht neu angefragt, wenn sich Sprache
+  oder Sprechtext ändern oder die Slides neu erkannt werden. Seit 005 merken sich Bildsprache und Nachbau-Prompt
+  nur, welche Slides aussortiert waren.
 
 ## 3. Später
 

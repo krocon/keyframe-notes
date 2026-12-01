@@ -14,15 +14,16 @@ Rust; Tabellen sind [GuiExpert Tables](https://github.com/guiexperttable/mono), 
 
 ## Stand
 
-Umgesetzt sind der erste Durchstich (Prompt 001), der Sprechtext per Whisper (002), lokale Videodateien (003)
-und das Durchsehen und Bearbeiten des Ergebnisses (004):
+Umgesetzt sind der erste Durchstich (Prompt 001), der Sprechtext per Whisper (002), lokale Videodateien (003),
+das Durchsehen und Bearbeiten des Ergebnisses (004) und die Bildsprache per KI (005):
 
 - ✅ Liste der Videos: URL und Targetname je Zeile, Prüfung ohne Netz (ungültige URL, doppelter Name, fremder
   Ordner), „Aus Zwischenablage einfügen“, „Namen vorschlagen“
 - ✅ Pipeline je Video: nachsehen, laden (höchstens 1080p), Sprechtext aus den YouTube-Untertiteln, Slides,
   Mitschrift – mit Fortschritt, Abbruch und Fortsetzen
 - ✅ Ergebnis im Fenster: Slides als Tabelle, Mitschrift, Sprechtext, Zusammenfassung, Nachbau-Prompt
-- ✅ KI wahlweise: aus (die Anfragen liegen als Dateien bereit), Anthropic-API oder die lokale Claude-CLI
+- ✅ KI wahlweise: aus (die Anfragen liegen als Dateien bereit), Anthropic-API oder die lokale Claude-CLI – beide
+  bekommen auf Wunsch auch Bilder der Slides; vorher fragt ein Dialog, was wohin geht
 - ✅ Videos ohne Untertitel: Sprechtext lokal mit **whisper.cpp** (`whisper-cli`) und einem Modell des Nutzers –
   mit Wortzeiten, damit die Mitschrift einen Satz am Seitenwechsel teilt. Bisher nur mit nachgestelltem Programm
   getestet (auf dem Entwicklungsrechner ist kein `whisper-cli` installiert)
@@ -32,7 +33,10 @@ und das Durchsehen und Bearbeiten des Ergebnisses (004):
   Mitschrift, Kennzahlen und die Bilder für die KI folgen dem, was bleibt
 - ✅ **Texte bearbeiten:** Mitschrift, Zusammenfassung und Nachbau-Prompt im Editor ändern und speichern – oder,
   ohne KI-Anbieter, die Antwort einer anderen KI einfügen. Was von Hand gespeichert ist, überschreibt kein Lauf
-- ⏳ Noch nicht: Bildsprache und Auswahl der wichtigen Seiten per KI, Pakete –
+- ✅ **Bildsprache per KI:** Die KI sieht alle Slides als kleine Bilder, sagt, was Folie, Titel oder Sprecherbild
+  ist, und nennt die wichtigen Seiten; aus ihnen entsteht `visual-style.md`. Sprecherbilder sortiert man mit einem
+  Knopf aus – die KI selbst sortiert nie. Am Testvideo mit der Claude-CLI gelaufen: 90 Slides, 6 Sprecherbilder
+- ⏳ Noch nicht: Pakete –
   siehe [`prompts/README.md`](prompts/README.md)
 
 Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind nicht gebaut.
@@ -50,6 +54,7 @@ TARGET/<targetname>/
   slides/thumbs/…         Vorschaubilder (480 px) für Tabelle und Raster
   notes.md                je Slide das Bild und der Text bis zum nächsten Slide
   summary.md              Zusammenfassung (KI)
+  visual-style.md         Bildsprache: Seitentypen, Aufbau, Farben, Typografie (KI, aus den wichtigen Seiten)
   remake-prompt.md        Prompt für ein neues Video in derselben Art (KI)
   ai/*.request.md         was an die KI geschickt wurde – oder würde
 ```

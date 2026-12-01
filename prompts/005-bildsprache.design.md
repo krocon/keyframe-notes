@@ -89,7 +89,22 @@ Wie im Auftrag.
 
 ## Fortschritt
 
-- [ ] Phase 2 Rust
-- [ ] Phase 3 Frontend
-- [ ] Phase 4 echte CLI + Browser
+- [x] Phase 2 Rust (`5d8f749`): Stufen `slideReview` und `visualStyle`, `request::review_request`/`parse_review`/
+      `style_request`, `SlideInfo.kind`/`key`, `picture_slides`, Bilder mit Beschriftung an API und CLI
+      (`ai::picture_blocks`, `claude_cli::input`), `ai.consentVersion`. 194 Rust-Tests.
+      Dazu aus dem Review 004 (#2): Bildsprache und Nachbau-Prompt merken sich, welche Slides aussortiert waren
+      (`excluded` an der Stufe), und entstehen neu, wenn sich das ändert. Abweichung vom Entwurf: Ohne Anbieter
+      schreibt `visualStyle` Anfrage und Bilder nur einmal (nicht bei jedem Start).
+- [x] Phase 3 Frontend (`a588270`): Reiter „Bildsprache“ (bearbeitbar, „Antwort einfügen“), Raster mit ★ für
+      wichtige Seiten und „Sprecher“, Knopf „Die n Sprecherbilder aussortieren“, Zustimmungsdialog mit neuem Text
+      und Version, neun Stufen in Liste und Texten. 90 Frontend-Tests.
+- [x] Phase 4, echte CLI (`real_run`, `KN_E2E_PROVIDER=claudeCli`, Claude-CLI 2.1.327, Modell `claude-opus-5-5`,
+      01.12.2026): Testvideo, vorhandener Ordner aus Prompt 001 → Vorschaubilder nachgeholt, Auswahl, Bildsprache
+      und Nachbau-Prompt in **111 s**. Auswahl: 90 von 90 beurteilt – 78 Folien, 4 Titel, **6 Sprecherbilder**
+      (4, 5, 10, 19, 23, 29), 2 „anderes“; 12 wichtige Seiten (1, 2, 3, 9, 26, 27, 33, 39, 57, 59, 86, 90).
+      Stichprobe von Hand (Montage aus 4, 19, 29, 7, 9, 83): die drei Sprecherbilder stimmen, 7 ist eine
+      Titelseite, 9 eine Karte mit Sprecher. `visual-style.md`: fünf Abschnitte, beschreibt Seitentypen, Glas-Look,
+      Verlaufshintergrund, Schrift. Nachbau-Prompt: sieben Abschnitte, Abschnitt 5 jetzt aus acht Bildern (vorher
+      „nicht analysiert“). Auffällig: `visual-style.md` zitiert einmal einen kurzen Hinweistext von einer Seite –
+      die Regel „nichts abschreiben“ lässt sich bei Bildern nicht prüfen (kein OCR).
 - [ ] Phasen 5–6

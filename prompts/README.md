@@ -13,6 +13,7 @@ Regeln stehen in [`000-arbeitsweise.md`](000-arbeitsweise.md). Zu jedem Prompt g
 | 002 | [Sprechtext lokal mit Whisper](done/002-whisper.md) | `whisper` / `feat/whisper` | 001 | umgesetzt ([Design](done/002-whisper.design.md)) · offen: Lauf mit einem echten `whisper-cli` |
 | 003 | [Lokale Videodateien als Quelle](done/003-lokale-videodateien.md) | `lokale-dateien` / `feat/lokale-dateien` | 001, 002 | umgesetzt ([Design](done/003-lokale-videodateien.design.md)) |
 | 004 | [Slides durchsehen und Texte bearbeiten](done/004-slides-durchsehen.md) | `slides-durchsehen` / `feat/slides-durchsehen` | 001 | umgesetzt ([Design](done/004-slides-durchsehen.design.md)) |
+| 005 | [Bildsprache per KI](done/005-bildsprache.md) | `bildsprache` / `feat/bildsprache` | 001, 004 | umgesetzt ([Design](done/005-bildsprache.design.md)) |
 
 ## Nächste Prompts
 
@@ -20,6 +21,5 @@ Noch nicht geschrieben; Reihenfolge = Empfehlung. Jeder setzt 001 voraus.
 
 | Nr. | Thema | Inhalt |
 |---|---|---|
-| 005 | Bildsprache per KI | Bildsprache aus den Slides; Auswahl der wichtigen Seiten durch die KI |
 | 006 | Pakete und Release | Pakete je OS, App-Icon, CI-Vorlagen, Release, `THIRD-PARTY-NOTICES.txt` |
 | 007 | Übergabe an `videoserien` | Nachbau-Prompt direkt an das Projekt `videoserien` übergeben (Serie anlegen, Konzept-Datei) |

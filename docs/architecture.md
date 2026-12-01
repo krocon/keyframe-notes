@@ -39,6 +39,8 @@ Fenster (Angular 22, zoneless)                         Rust (Tauri 2)
 | A11 | Das Video einer lokalen Quelle wird in den Ordner **kopiert** (macOS: `clonefile`) | der Ordner soll für sich stehen; auf APFS kostet der Klon weder Zeit noch Platz (gemessen: 447 MB sofort) |
 | A12 | „Aussortiert“ steht am Slide in `slides.json`, „von Hand bearbeitet“ an der Stufe im Manifest (Design 004) | nichts wird gelöscht; alte Dateien bleiben lesbar (Felder mit Default); die Pipeline hat **eine** Regel fürs Überspringen: `edited` schlägt alles |
 | A13 | Bildadressen (`knslide`-Tokens) bleiben gleich, solange die Datei dieselbe ist (Pfad, Größe, Änderungszeit) | nach jedem Aussortieren liest das Fenster den Ordner neu – mit neuen Adressen lüde es jedes Bild noch einmal. Eine neu geschriebene Datei bekommt eine neue Adresse, die alte erlischt |
+| A14 | Auswahl der Slides und Bildsprache sind **zwei** KI-Stufen (`slideReview`, `visualStyle`), Design 005 | viele kleine Bilder mit JSON-Antwort und wenige große mit Markdown-Antwort haben verschiedene Kosten, Fehlerbilder und Regeln fürs Überspringen; die Auswahl steht fest, bevor große Bilder geschickt werden |
+| A15 | Die Zustimmung trägt eine Version (`ai.consentVersion`) | seit 005 gehen alle Slides als kleine Bilder an den Anbieter, auch an die CLI – ein Ja zum alten Text („Sprechtext und bis zu acht Bilder“) deckt das nicht |
 | A8 | Texte zur Laufzeit aus Katalogen (en = Quelle, de dazu), Sprache des Systems beim Start | Mechanik aus Files and Folders (Design 015); eine Einstellung für die Sprache kommt mit den Einstellungen |
 
 ## Übernommen aus Files and Folders
