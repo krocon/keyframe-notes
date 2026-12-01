@@ -7,10 +7,13 @@ const RETRY_MS = 400;
 /**
  * The `<img>` elements of the slides drawn last, by address.
  *
- * The table builds every visible cell again on each scroll step. A new `<img>` per step would
- * ask Rust for the picture again (the answer is `no-store`) and decode it again – the picture
- * is blank in between. So the cell gets the element it had before: loaded, decoded, nothing
- * to wait for.
+ * A repaint builds every visible cell again – and the slides are repainted whenever one of
+ * them is sorted out or taken back in. A new `<img>` each time would ask Rust for the picture
+ * again (the answer is `no-store`) and decode it again – every picture in view would be blank
+ * in between. So the cell gets the element it had before: loaded, decoded, nothing to wait
+ * for. (Scrolling needs none of this since GuiExpert Table 1.1.120: rows that stay in view
+ * keep their cells. Measured with 1.1.121: a scroll step and a click keep every tile, sorting
+ * one slide out builds all of them again.)
  */
 export class SlidePictures {
   /** Insertion order = age: the first entry is the one drawn longest ago. */

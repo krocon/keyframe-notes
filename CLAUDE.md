@@ -84,7 +84,7 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
                              VideoList (Zielordner, Knöpfe), VideoTable (GuiExpert Table, editierbare Zellen)
   app/features/result/       ResultStore (Root: Ordner der gewählten Zeile, Text je Reiter), ResultView (Reiter),
                              SlideTable (GuiExpert Table), SlideGrid (Cover Grid: durchsehen, aussortieren),
-                             SlidePictures (die `<img>` der letzten Zeilen und Kacheln)
+                             SlidePictures (die `<img>` der letzten Zeilen und Kacheln, für Repaints)
   app/features/settings/     SettingsDialog, ConsentDialog, Texte
   app/features/tool-status/  Werkzeuge: eine Zeile, solange alles da ist; sonst was fehlt und wo gesucht wurde
   app/shared/text-view/      Wrapper um `<editlicious-editor>` – einzige Stelle mit CUSTOM_ELEMENTS_SCHEMA
@@ -220,7 +220,7 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
 
 ### GuiExpert Table (jede Tabelle und jedes Raster – keine `<table>` von Hand)
 
-- `@guiexpert/table` 1.1.119 + `@guiexpert/angular-table` 22.1.119, signal-native `TableSignalComponent`
+- `@guiexpert/table` 1.1.121 + `@guiexpert/angular-table` 22.1.121, signal-native `TableSignalComponent`
   (`guiexpert-table-signal`, API per `[(tableApi)]="api"` mit `api = signal<TableApi | undefined>(undefined)`,
   verdrahtet in einem `effect()`).
 - **Quelle jeder API-Aussage:** das Mono-Repo, lokal `/Users/marckronberg/WebstormProjects/video/2026/guiexpert-table/mono`,
@@ -233,6 +233,10 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
   `repaintHard()` tauschen); Renderer ohne Angular (`CellRendererIf`), Daten nie in `innerHTML`; Farben über
   `--ge-table-*` nur in `styles/ge-table-theme.css`; Table-API nur über eine Bridge-Klasse ansprechen. In jsdom
   rendert die Table kaum – Logik in Stores/Adaptern testen, Verhalten im echten Fenster prüfen.
+- Seit 1.1.120 (`keepCellsOnScroll`, Vorgabe an): Ein Renderer läuft **einmal**, wenn seine Zeile in den Blick
+  kommt – nicht mehr bei jedem Scroll-Schritt oder Klick. Geänderte Daten zeigt erst `repaintHard()`/`repaint()`/
+  `updateCells()`; ein Aussehen nach Auswahl oder Fokus gehört in `getCustomClassesAt()`. Ein Repaint baut alle
+  sichtbaren Zellen neu – darum hängt `SlidePictures` nach dem Aussortieren das alte `<img>` wieder ein.
 - Lücken in der Table nicht hier umgehen: im Mono-Repo lösen oder dort als TODO vorschlagen und hier mit
   `// TODO(guiexpert): …` markieren.
 

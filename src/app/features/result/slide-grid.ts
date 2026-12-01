@@ -149,8 +149,7 @@ export class SlideGrid {
         if (slide.excluded) {
           dom.addClass(cell, 'kn-tile-excluded');
         }
-        // TODO(guiexpert): until 1.1.120 the table builds every visible tile again on each
-        // scroll step; the cache of elements keeps the pictures from flickering.
+        // sorting a slide out repaints every tile: each gets the picture it had, no flicker
         const img = this.pictures.get(slide.thumbUrl, () =>
           dom.createElement<HTMLImageElement>('img'),
         );

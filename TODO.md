@@ -29,10 +29,6 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   Der Tag `v0.2.0` steht (auf `b12c80d`); der Release-Workflow hat am 01.12.2026 Pakete für alle drei Systeme
   gebaut und einen **Entwurf** mit Notizen angelegt. Offen für Marc: ein Windows- und ein Linux-Paket auf einem
   Rechner installieren und starten (dort lief die App noch nie), dann den Entwurf veröffentlichen.
-- **GuiExpert Table 1.1.120** liegt nicht auf npm: Der Lauf „Publish to npm“ scheiterte am 01.12.2026 an einem
-  Browser-Test (`mouse-press-lost.realmouse.browser.spec.ts:540`, derselbe Test fiel schon bei 1.1.119 einmal auf
-  macOS durch). Nach dem Veröffentlichen: beide Pakete auf 1.1.120/22.1.120 heben, `SlidePictures` entfernen
-  (`slide-table.ts`, `slide-grid.ts`: die Table behält dann die Zellen sichtbarer Zeilen), im Fenster ansehen.
 
 ## 2. Prompt 001, Reste
 
@@ -54,10 +50,12 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 - **`docs/themes.md`** stammt aus Files and Folders und beschreibt dessen Farbschemata. Hier gibt es bisher nur
   hell/dunkel nach dem System (`src/styles.css`). Entscheiden: Schemata übernehmen (eigener Prompt) oder die Datei
   entfernen.
-- **GuiExpert Table baut bei jedem Scroll-Schritt alle sichtbaren Zellen neu** – Bilder flackerten. Hier umgangen:
-  `SlidePictures` hängt das alte `<img>` wieder ein (`// TODO(guiexpert)` in `slide-table.ts`). Im Mono-Repo
-  vorgeschlagen: `prompts/029-zellen-beim-scrollen-behalten.md`. Wenn das veröffentlicht ist: Cache entfernen, und
-  prüfen, ob die Videoliste Fokus und Cursor noch von Hand wiederherstellen muss.
+- **Videoliste ohne Neuaufbau beim Tippen:** Seit GuiExpert Table 1.1.121 (gehoben am 01.12.2026) behalten
+  Zeilen im Blick ihre Zellen; Scrollen und Klicken bauen nichts mehr neu (im Browser gemessen). Die Videoliste
+  tauscht aber bei jedem Tastendruck alle Zeilen (`swapRows`: `setRows` + `repaintHard()`) und stellt Fokus und
+  Cursor von Hand wieder her. Möglich wäre: nur die geänderten Zellen mit `updateCells()` neu zeichnen – dann
+  entfiele das Wiederherstellen. `SlidePictures` bleibt: Aussortieren zeichnet alle Kacheln neu (gemessen: 0 von
+  15 Kacheln bleiben, alle 15 Bilder bleiben dank Cache).
 - Videoliste: Pfeiltasten zwischen den Zeilen und `Entf` für „Zeile entfernen“ (heute: Tab und der Knopf je Zeile).
 - Die Liste der Zeilen überlebt keinen Neustart der App (nur der Zielordner wird gemerkt).
 - Windows und Linux: Code hinter `cfg`, aber nie gebaut oder gestartet.

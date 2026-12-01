@@ -93,7 +93,7 @@ kommen mit ihrer Herkunft in diese Tabelle, sobald sie im Repo sind.
 | `@tauri-apps/api` 2 | `invoke`, `isTauri` – nur in den Fassaden |
 | `rxjs`, `tslib` | von Angular verlangt |
 
-| `@guiexpert/table` 1.1.119, `@guiexpert/angular-table` 22.1.119 | jede Tabelle der App (Videoliste, Slides) – verbindlich, gleicher Autor |
+| `@guiexpert/table` 1.1.121, `@guiexpert/angular-table` 22.1.121 | jede Tabelle der App (Videoliste, Slides) – verbindlich, gleicher Autor |
 | `editlicious-editor` 1.3.0 | jedes mehrzeilige Textfeld (Artefakte ansehen, Produktionsvorgaben bearbeiten) – verbindlich, gleicher Autor; zur Laufzeit geladen, nicht gebündelt |
 
 ### npm (Entwicklung)

@@ -127,8 +127,7 @@ export class SlideTable {
         dom.appendChild(cell, dom.createText(clock(s.time)));
       }),
       col('imageUrl', t.colPicture, px(170), (cell, s, dom) => {
-        // TODO(guiexpert): the table builds every visible cell again on each scroll step; once it
-        // keeps the cells of rows that stay in view, this cache of elements can go.
+        // a repaint (new marks at the slides) builds the cell again – with the picture it had
         const img = this.pictures.get(s.thumbUrl, () => dom.createElement<HTMLImageElement>('img'));
         img.alt = RESULT_TEXTS.slideAlt(s.n);
         dom.addClass(cell, 'kn-slide-picture');

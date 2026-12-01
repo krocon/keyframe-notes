@@ -45,8 +45,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-@guiexpert/angular-table 22.1.119 (MIT, npm)
-@guiexpert/table 1.1.119 (MIT, npm)
+@guiexpert/angular-table 22.1.121 (MIT, npm)
+@guiexpert/table 1.1.121 (MIT, npm)
 ================================================================================
 
 MIT License

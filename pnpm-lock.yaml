@@ -21,11 +21,11 @@ importers:
         specifier: ^22.2.0
         version: 22.3.0(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))
       '@guiexpert/angular-table':
-        specifier: 22.1.119
-        version: 22.1.119(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@guiexpert/table@1.1.119)
+        specifier: 22.1.121
+        version: 22.1.121(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@guiexpert/table@1.1.121)
       '@guiexpert/table':
-        specifier: 1.1.119
-        version: 1.1.119
+        specifier: 1.1.121
+        version: 1.1.121
       '@tauri-apps/api':
         specifier: ^2.12.4
         version: 2.13.0
@@ -580,15 +580,15 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@guiexpert/angular-table@22.1.119':
-    resolution: {integrity: sha512-OIXmN2frlDbPq6VWH+53fdy74KDQSNW4H0Z8uKakY+J9Zq9AOpBHT+XRjmQRJK2RvFLKaGjY3iCuVKCI2/SyUQ==}
+  '@guiexpert/angular-table@22.1.121':
+    resolution: {integrity: sha512-xhI8GDi9XGuB1R1e7sDIfv/gWBZZAddCJdaRkPBSt2Y32YoreNcxR5o2C4e54zqFsL7SQNsKpdbYlm0iH/eKog==}
     peerDependencies:
       '@angular/common': ^22.0.1
       '@angular/core': ^22.0.1
-      '@guiexpert/table': ^1.1.119
+      '@guiexpert/table': ^1.1.121
 
-  '@guiexpert/table@1.1.119':
-    resolution: {integrity: sha512-M5atzZEscJ9Ryogu7YrBJJGV/s3USvhuRNMSa4pLUG0ltZMiMQrqO0IUlSGrRLXMDi45gZI9s4S6QC/DTIuOaQ==}
+  '@guiexpert/table@1.1.121':
+    resolution: {integrity: sha512-ed7h7xN8tVyox+CW5uUc1LIOt/AYR1rt1+uM9qY9bXf72aWZX0EasmUY5UbaE5OYumhLwwmo1+JcqDID0PCqrA==}
 
   '@harperfast/extended-iterable@1.0.5':
     resolution: {integrity: sha512-4ScXlphaKEa49RpHmqwATq9QI9aUTdWVYDlJkzxhsD7ShJP+pHCYLznMO9n/wREY8jPjRZ59wLJY6HM5yB5Gkw==}
@@ -3391,14 +3391,14 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@guiexpert/angular-table@22.1.119(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@guiexpert/table@1.1.119)':
+  '@guiexpert/angular-table@22.1.121(@angular/common@22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(@guiexpert/table@1.1.121)':
     dependencies:
       '@angular/common': 22.3.0(@angular/core@22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2))(rxjs@7.8.2)
       '@angular/core': 22.3.0(@angular/compiler@22.3.0)(rxjs@7.8.2)
-      '@guiexpert/table': 1.1.119
+      '@guiexpert/table': 1.1.121
       tslib: 2.9.1
 
-  '@guiexpert/table@1.1.119':
+  '@guiexpert/table@1.1.121':
     dependencies:
       tslib: 2.9.1
 
