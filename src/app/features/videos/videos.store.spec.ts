@@ -151,6 +151,88 @@ describe('VideosStore', () => {
     expect(store.message()).toBe('The clipboard could not be read.');
   });
 
+  it('takes the links dropped on the window as rows, named after their titles', async () => {
+    jobs.dropped = {
+      links: [
+        { url: 'https://a.example/1', title: 'Erster Vortrag', suggestedName: 'erster-vortrag' },
+        { url: 'https://b.example/2', title: '', suggestedName: '' },
+      ],
+      skipped: 1,
+    };
+    const drop = { uriList: 'https://a.example/1\nhttps://b.example/2\nx', plain: '', named: [] };
+    await store.dropLinks(drop);
+    expect(jobs.drops).toEqual([drop]);
+    // the blank row gave way
+    expect(store.rows().map((r) => [r.url, r.targetName, r.title, r.file])).toEqual([
+      ['https://a.example/1', 'erster-vortrag', 'Erster Vortrag', false],
+      ['https://b.example/2', '', null, false],
+    ]);
+    expect(store.message()).toBe(
+      '2 links added, 1 skipped · no name for 1 row – "Suggest names" fetches the title',
+    );
+    expect(store.selectedId()).toBe(store.rows()[0].id);
+    // Rust checks the new rows like typed ones
+    expect(jobs.checks).toHaveLength(1);
+    expect(jobs.checks[0].rows.map((r) => r.targetName)).toEqual(['erster-vortrag', '']);
+    // nothing went to the network
+    expect(jobs.started).toHaveLength(0);
+
+    // the same again adds nothing; one more link is one more row
+    await store.dropLinks(drop);
+    expect(store.rows()).toHaveLength(2);
+    expect(store.message()).toBe('The links are in the list already.');
+    jobs.dropped = {
+      links: [
+        { url: 'https://a.example/1', title: 'Erster Vortrag', suggestedName: 'erster-vortrag' },
+        { url: 'https://c.example/3', title: 'Dritter', suggestedName: 'dritter' },
+      ],
+      skipped: 0,
+    };
+    await store.dropLinks(drop);
+    expect(store.rows().map((r) => r.targetName)).toEqual(['erster-vortrag', '', 'dritter']);
+    expect(store.message()).toBe('1 link added, 1 skipped');
+    expect(store.selectedId()).toBe(store.rows()[2].id);
+  });
+
+  it('says what a drop without a link was', async () => {
+    jobs.dropped = { links: [], skipped: 2 };
+    await store.dropLinks({ uriList: '', plain: 'nur Text\nmehr Text', named: [] });
+    expect(store.message()).toBe('What was dropped holds no web address.');
+    await store.dropLinks({ uriList: 'file:///x', plain: '', named: [] }, true);
+    expect(store.message()).toBe('Video files come in through "Add files…".');
+    expect(jobs.drops).toHaveLength(2);
+    // a drag without any text is not sent to Rust at all – titles alone make no row
+    await store.dropLinks({
+      uriList: ' ',
+      plain: '',
+      named: [{ url: 'https://a.example/', title: 'T' }],
+    });
+    expect(store.message()).toBe('What was dropped holds no web address.');
+    await store.dropLinks({ uriList: '', plain: '', named: [] }, true);
+    expect(store.message()).toBe('Video files come in through "Add files…".');
+    expect(jobs.drops).toHaveLength(2);
+    expect(store.rows()).toHaveLength(1);
+    expect(store.rows()[0].url).toBe('');
+    // what Rust refuses is shown, nothing is added
+    jobs.dropError = { code: 'too_many', message: 'What was dropped is too much', path: null };
+    await store.dropLinks({ uriList: 'x', plain: '', named: [] });
+    expect(store.message()).toContain('too');
+    expect(store.rows()).toHaveLength(1);
+  });
+
+  it('takes no drop while videos are processed', async () => {
+    await oneGoodRow();
+    await store.start();
+    expect(store.processing()).toBe(true);
+    jobs.dropped = {
+      links: [{ url: 'https://z.example/', title: 'Z', suggestedName: 'z' }],
+      skipped: 0,
+    };
+    await store.dropLinks({ uriList: 'https://z.example/', plain: '', named: [] });
+    expect(jobs.drops).toHaveLength(0);
+    expect(store.rows()).toHaveLength(1);
+  });
+
   it('starts only the rows that are fine and follows the job', async () => {
     const good = await oneGoodRow();
     store.addRow();

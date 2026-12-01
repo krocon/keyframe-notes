@@ -35,6 +35,15 @@ const EN = {
   filesSkipped: (n: number) => `${n} not taken (no video file, or too many at once)`,
   pasteNothing: 'The clipboard holds no web address.',
   pasteRefused: 'The clipboard could not be read.',
+  dropHint: 'Drop it here: the link becomes a new row',
+  dropped: (taken: number, skipped: number) =>
+    `${taken} ${taken === 1 ? 'link' : 'links'} added` + (skipped ? `, ${skipped} skipped` : ''),
+  dropNoNames: (n: number) =>
+    `no name for ${n} ${n === 1 ? 'row' : 'rows'} – "Suggest names" fetches the title`,
+  dropKnown: (n: number) =>
+    n === 1 ? 'The link is in the list already.' : 'The links are in the list already.',
+  dropNothing: 'What was dropped holds no web address.',
+  dropFiles: 'Video files come in through "Add files…".',
   needTarget: 'Choose a target folder first.',
   needTools: 'ffmpeg is missing – or yt-dlp, which every URL needs. See "External tools".',
   jobEnd: {

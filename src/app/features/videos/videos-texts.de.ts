@@ -35,6 +35,16 @@ export const VIDEOS_TEXTS_DE: Translation<VideosTexts> = {
   filesSkipped: (n: number) => `${n} nicht übernommen (keine Videodatei oder zu viele auf einmal)`,
   pasteNothing: 'In der Zwischenablage steht keine Web-Adresse.',
   pasteRefused: 'Die Zwischenablage konnte nicht gelesen werden.',
+  dropHint: 'Hier loslassen: Der Link wird eine neue Zeile',
+  dropped: (taken: number, skipped: number) =>
+    `${taken} ${taken === 1 ? 'Link' : 'Links'} übernommen` +
+    (skipped ? `, ${skipped} übergangen` : ''),
+  dropNoNames: (n: number) =>
+    `Name fehlt bei ${n} ${n === 1 ? 'Zeile' : 'Zeilen'} – „Namen vorschlagen“ holt den Titel`,
+  dropKnown: (n: number) =>
+    n === 1 ? 'Der Link steht schon in der Liste.' : 'Die Links stehen schon in der Liste.',
+  dropNothing: 'Darin steckt keine Web-Adresse.',
+  dropFiles: 'Videodateien kommen über „Dateien hinzufügen…“ in die Liste.',
   needTarget: 'Bitte zuerst einen Zielordner wählen.',
   needTools: 'ffmpeg fehlt – oder yt-dlp, das jede URL braucht. Siehe „Externe Werkzeuge“.',
   jobEnd: {

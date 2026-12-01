@@ -1,5 +1,7 @@
 import { JobsApi } from '../app/core/jobs/jobs-api';
 import {
+  DropInput,
+  DroppedLinks,
   JobEvent,
   JobSpec,
   Picked,
@@ -42,6 +44,10 @@ export class FakeJobsApi extends JobsApi {
   /** Files of the dialog that Rust did not take. */
   pickedSkipped = 0;
   startError: unknown = null;
+  /** What Rust "makes" of a drop, and the drops it was asked about. */
+  dropped: DroppedLinks = { links: [], skipped: 0 };
+  readonly drops: DropInput[] = [];
+  dropError: unknown = null;
 
   checkRows(targetDir: string, rows: readonly RowInput[]): Promise<RowCheck[]> {
     return new Promise((resolve, reject) => this.checks.push({ targetDir, rows, resolve, reject }));
@@ -55,6 +61,14 @@ export class FakeJobsApi extends JobsApi {
 
   async parseUrlLines(): Promise<UrlLines> {
     return this.lines;
+  }
+
+  async parseDroppedLinks(drop: DropInput): Promise<DroppedLinks> {
+    this.drops.push(drop);
+    if (this.dropError) {
+      throw this.dropError;
+    }
+    return this.dropped;
   }
 
   async pickVideoFiles(): Promise<Picked> {

@@ -1,7 +1,16 @@
 import { Injectable } from '@angular/core';
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { noBackend, toAppError } from '../error/app-error';
-import { JobEvent, JobSpec, Picked, RowCheck, RowInput, UrlLines } from './jobs.models';
+import {
+  DropInput,
+  DroppedLinks,
+  JobEvent,
+  JobSpec,
+  Picked,
+  RowCheck,
+  RowInput,
+  UrlLines,
+} from './jobs.models';
 
 /**
  * Facade for the list check and the jobs (Rust `target.rs`, `jobs.rs`). `targetDir` is the
@@ -12,6 +21,11 @@ export abstract class JobsApi {
   abstract checkRows(targetDir: string, rows: readonly RowInput[]): Promise<RowCheck[]>;
   /** The URLs in a text (for "paste from the clipboard"). */
   abstract parseUrlLines(text: string): Promise<UrlLines>;
+  /**
+   * The links in what was dragged onto the window: checked, each with the target name its
+   * title suggests. Without the network.
+   */
+  abstract parseDroppedLinks(drop: DropInput): Promise<DroppedLinks>;
   /**
    * The file dialog of the system for video files of this machine; no files when it was
    * cancelled. Only files that came through here are accepted as the source of a row.
@@ -41,6 +55,10 @@ export class TauriJobsApi extends JobsApi {
 
   parseUrlLines(text: string): Promise<UrlLines> {
     return call('parse_url_lines', { text });
+  }
+
+  parseDroppedLinks(drop: DropInput): Promise<DroppedLinks> {
+    return call('parse_dropped_links', { drop });
   }
 
   pickVideoFiles(): Promise<Picked> {

@@ -104,3 +104,35 @@ export interface UrlLines {
   readonly urls: readonly string[];
   readonly skipped: number;
 }
+
+/**
+ * Rust `urls::DropInput` – what a drag from a browser carried, as the window read it. All of
+ * it is text from some web page; Rust checks every part. Keep in sync by hand.
+ */
+export interface DropInput {
+  /** `text/uri-list` as it came. */
+  readonly uriList: string;
+  /** `text/plain` as it came. */
+  readonly plain: string;
+  /** Addresses with a title next to them (`text/x-moz-url`, the anchors of `text/html`). */
+  readonly named: readonly NamedLink[];
+}
+/** Rust `urls::NamedLink`. */
+export interface NamedLink {
+  readonly url: string;
+  readonly title: string;
+}
+/** Rust `urls::DroppedLink`. */
+export interface DroppedLink {
+  /** The URL as Rust normalised it. */
+  readonly url: string;
+  /** Empty when the drag carried no title that held up. */
+  readonly title: string;
+  /** A target name from the title; empty without a title. */
+  readonly suggestedName: string;
+}
+/** Rust `urls::DroppedLinks`. */
+export interface DroppedLinks {
+  readonly links: readonly DroppedLink[];
+  readonly skipped: number;
+}

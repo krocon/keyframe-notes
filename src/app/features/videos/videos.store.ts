@@ -1,7 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { AppError, errorText, toAppError } from '../../core/error/app-error';
 import { JobsApi } from '../../core/jobs/jobs-api';
-import { JobEvent, StageId, StageState } from '../../core/jobs/jobs.models';
+import { DropInput, JobEvent, StageId, StageState } from '../../core/jobs/jobs.models';
 import { ClipboardApi } from '../../core/os/clipboard';
 import { ResultsApi } from '../../core/results/results-api';
 import { SettingsApi } from '../../core/settings/settings-api';
@@ -245,6 +245,48 @@ export class VideosStore {
       this._message.set(
         VIDEOS_TEXTS.pasted(fresh.length, lines.skipped + lines.urls.length - fresh.length),
       );
+      void this.check();
+    } catch (err) {
+      this._message.set(errorText(toAppError(err)));
+    }
+  }
+
+  /**
+   * Links dragged from a browser onto the window: every one becomes a row, named after the
+   * title the drag carried for it. Without the network – a row without a name waits for
+   * "Suggest names". `files`: the drag (also) carried files.
+   */
+  async dropLinks(drop: DropInput, files = false): Promise<void> {
+    if (this.processing()) {
+      return;
+    }
+    const nothing = files ? VIDEOS_TEXTS.dropFiles : VIDEOS_TEXTS.dropNothing;
+    // titles alone make no row: without a line of text there is nothing to ask Rust about
+    if (drop.uriList.trim() === '' && drop.plain.trim() === '') {
+      this._message.set(nothing);
+      return;
+    }
+    try {
+      const { links, skipped } = await this.jobs.parseDroppedLinks(drop);
+      if (this.processing()) {
+        // a job started while Rust looked at the drop: the list is its list now
+        return;
+      }
+      const known = new Set(this._rows().map((r) => r.url.trim()));
+      const fresh = links.filter((l) => !known.has(l.url));
+      if (fresh.length === 0) {
+        this._message.set(links.length > 0 ? VIDEOS_TEXTS.dropKnown(links.length) : nothing);
+        return;
+      }
+      const rows = fresh.map((l) => ({
+        ...newRow(`r${this.nextId++}`, l.url, l.suggestedName),
+        title: l.title === '' ? null : l.title,
+      }));
+      this._rows.update((old) => [...old.filter((r) => !isBlank(r)), ...rows]);
+      this._selectedId.set(rows[0].id);
+      const added = VIDEOS_TEXTS.dropped(fresh.length, skipped + links.length - fresh.length);
+      const unnamed = rows.filter((r) => r.targetName === '').length;
+      this._message.set(unnamed ? `${added} · ${VIDEOS_TEXTS.dropNoNames(unnamed)}` : added);
       void this.check();
     } catch (err) {
       this._message.set(errorText(toAppError(err)));
