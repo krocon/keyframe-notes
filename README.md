@@ -15,10 +15,13 @@ Rust; Tabellen sind [GuiExpert Tables](https://github.com/guiexperttable/mono), 
 ## Stand
 
 Umgesetzt sind der erste Durchstich (Prompt 001), der Sprechtext per Whisper (002), lokale Videodateien (003),
-das Durchsehen und Bearbeiten des Ergebnisses (004) und die Bildsprache per KI (005):
+das Durchsehen und Bearbeiten des Ergebnisses (004), die Bildsprache per KI (005) und Links per Ziehen (007):
 
 - ✅ Liste der Videos: URL und Targetname je Zeile, Prüfung ohne Netz (ungültige URL, doppelter Name, fremder
   Ordner), „Aus Zwischenablage einfügen“, „Namen vorschlagen“
+- ✅ **Links aus dem Browser ins Fenster ziehen:** Jeder Link wird eine Zeile; bringt der Browser den Titel mit
+  (Safari: beim Titel-Link eines Videos), ist der Targetname schon vorgeschlagen – ohne Netz. Aus der Adresszeile
+  kommt nur die Adresse, dort hilft „Namen vorschlagen“. Im echten Fenster bisher nur mit Safari gemessen
 - ✅ Pipeline je Video: nachsehen, laden (höchstens 1080p), Sprechtext aus den YouTube-Untertiteln, Slides,
   Mitschrift – mit Fortschritt, Abbruch und Fortsetzen
 - ✅ Ergebnis im Fenster: Slides als Tabelle, Mitschrift, Sprechtext, Zusammenfassung, Nachbau-Prompt

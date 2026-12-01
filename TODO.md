@@ -9,6 +9,12 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   Ordnerdialog), „Ordner zeigen“. Claude konnte das Fenster nicht bedienen (kein Zugriff, keine Bildschirmaufnahme);
   geprüft sind die Oberfläche im Browser mit nachgestelltem Backend und die Pipeline mit den echten Programmen –
   Stand je Kriterium: Design 001, „Stand der Akzeptanzkriterien“.
+- **Links ziehen im echten Fenster** (Prompt 007): `pnpm tauri dev` oder die Debug-App, dann aus **Safari, Chrome
+  und Firefox** je einen Titel-Link und die Adresse aus der Adresszeile aufs Fenster ziehen; dazu ein Vorschaubild,
+  eine Datei aus dem Finder, markierten Text – und ein Drop bei offenem Einstellungsdialog. Erwartet: je Link eine
+  Zeile (mit Namen, wenn der Browser den Titel mitgibt), sonst eine Meldung; das Fenster zeigt immer weiter die App.
+  Gemessen ist bisher nur, was Safari mitgibt (`.work/drop/probe`, Design 007 M3); geprüft sind die Logik in Rust,
+  das Fenster im Browser mit nachgestelltem Backend und dass die gebaute App mit dem Navigations-Wächter lädt.
 - **Anbieter `anthropic`** mit einem echten API-Schlüssel einmal laufen lassen (Bilder, Fallbacks). Getestet ist er
   gegen einen lokalen Testserver.
 - **Ein zweites Video mit klassischen, stehenden Folien** für die Slide-Schwellen (Design 001 §9).
@@ -31,6 +37,13 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   Rechner installieren und starten (dort lief die App noch nie), dann den Entwurf veröffentlichen.
 
 ## 2. Prompt 001, Reste
+
+- **Dieselbe YouTube-URL in mehreren Schreibweisen** (Design 007, E7 – gemessen): Der Titel-Link einer Seite trägt
+  `&pp=…`, die Adresszeile derselben Seite nicht; dazu kommen `&list=`, `&index=`, `&t=`, `&si=`. Für die Liste
+  und für „der Ordner gehört uns“ sind das verschiedene Quellen: zwei Zeilen für ein Video, und der fertige Ordner
+  der einen ist für die andere `target_exists`. Betrifft jeden Weg in die Liste (tippen, einfügen, ziehen).
+  Entscheiden: Zusätze bekannter Hosts beim Prüfen kappen (welche?), oder das Video an `source.videoId` erkennen.
+  Gehört zur offenen Host-Frage aus Review 001 #3.
 
 - **Aus dem Review (Design 001, „Externes Review“), Marcs Entscheidung:** Programmpfade und Zielordner nur noch
   über Dateidialoge in Rust setzen statt als Text aus dem Fenster (#1)? Eine Liste erlaubter Hosts für URLs (#3)?

@@ -147,6 +147,7 @@ Neue Tokens nur, wenn die Akzentfarbe für Rahmen und Tönung nicht reicht (dann
 | `dropHint` | Loslassen: Der Link wird eine neue Zeile |
 | `dropped(taken, skipped)` | „1 Link übernommen“ / „3 Links übernommen, 2 übergangen“ |
 | `dropNoNames(n)` | Name fehlt bei 1 Zeile – „Namen vorschlagen“ holt den Titel |
+| `dropKnown(n)` | Der Link steht schon in der Liste. |
 | `dropNothing` | Darin steckt keine Web-Adresse. |
 | `dropFiles` | Videodateien kommen über „Dateien hinzufügen…“ in die Liste. |
 
@@ -181,4 +182,34 @@ Neue Tokens nur, wenn die Akzentfarbe für Rahmen und Tönung nicht reicht (dann
 - [x] Phase 1: Bestand gelesen, M1/M2 gemessen, Sonde gebaut und selbst getestet, Entwurf geschrieben.
 - [x] M3 für Safari (Marc, 01.12.2026), E4 eingetragen. Chrome, Firefox, Drops ohne Annahme: Phase 4.
 - [x] Freigabe (Marc, 01.12.2026)
-- [ ] Phase 2 Rust · Phase 3 Frontend · Phasen 4–6
+- [x] Phase 2 Rust (`e55263b`): `urls::parse_dropped` (+ `drop_title`, `is_address`), Command
+      `parse_dropped_links`, `navigation::stays_in_app` mit dem Inline-Plugin `stay`, `dragDropEnabled: false`.
+      211 Rust-Tests grün, clippy sauber.
+- [x] Phase 3 Frontend (`ac4a41b`): `drop-data.ts`, `LinkDrop`, `VideosStore.dropLinks`, Fassade, Fake, Texte
+      en/de. 133 Frontend-Tests grün.
+- [x] Phase 4, im Browser mit nachgestelltem Backend (01.12.2026, 1200 × 800, hell und dunkel): Hinweis über dem
+      ganzen Fenster; Drop des gemessenen Safari-Links auf ein Eingabefeld der Tabelle → neue Zeile mit Namen, das
+      Feld bleibt leer; Adresszeile → Zeile ohne Namen und der Hinweis auf „Namen vorschlagen“; derselbe Link noch
+      einmal → „steht schon in der Liste“; Text → „keine Web-Adresse“; feindliches Markup → 0 Handler, 0 Anfragen;
+      bei offenem Einstellungsdialog kein Hinweis, keine Zeile, nichts im Dialog.
+- [x] Phase 4, echtes Fenster: Die Debug-App (`pnpm tauri build --debug --bundles app`) lädt mit dem
+      Navigations-Wächter wie zuvor (Werkzeuge gefunden, Zielordner da) – gesehen am 01.12.2026.
+      **Nicht geprüft:** ein echter Drag aus einem Browser auf dieses Fenster, Chrome und Firefox überhaupt, und ob
+      ein nicht angenommener Drop navigieren würde (`TODO.md` §1). Aus einem Browser kann ich nicht ziehen.
+- [x] Phasen 5–6: Doku, `pnpm check`, unabhängiges Review (unten).
+
+## Abweichungen vom Entwurf
+
+- **`readDrop` schickt je Anker alle Funde** (Text, `title`, `aria-label`, `alt`) statt des ersten: Welcher taugt,
+  sagt Rust – so greift „sonst“ auch dann, wenn der Text nur eine Laufzeit ist. Gleiche Paare nur einmal.
+- **Eine Adresse wird nie gekürzt** (ein Stück davon wäre eine andere Adresse): `text/uri-list` und `text/plain`
+  verlieren über der Grenze ganze Zeilen, ein `href` über 4096 Zeichen gilt nicht.
+- **`hasFiles` statt `dragKind`:** Ein Drag mit Dateien wird trotzdem gelesen (ein Bild von einer Webseite bringt
+  Datei **und** Adresse mit); die Meldung zu Dateien kommt nur, wenn kein Link darin war.
+- **`LinkDrop` gibt den Drag nicht weiter** (`stopPropagation` in der Capture-Phase) – `preventDefault` allein
+  hielte einen Editor mit eigenem `drop` nicht ab. Ein Drag von innen, der nie endet (sein Element verschwand),
+  gilt nur bis zum nächsten Mausdruck als „von innen“.
+- **Neuer Text `dropKnown`** („Der Link steht schon in der Liste.“) – das Einfügen sagt in diesem Fall „keine
+  Web-Adresse“, was nicht stimmt.
+- **`parse_dropped` antwortet `None`**, wenn der Drop zu groß ist; der Command macht daraus `too_many`.
+- Gesperrt wird wie beim Einfügen bei `processing()` – ein laufendes „Namen vorschlagen“ sperrt nicht.

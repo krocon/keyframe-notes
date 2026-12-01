@@ -45,6 +45,9 @@ Fenster (Angular 22, zoneless)                         Rust (Tauri 2)
 | A17 | Kein `@` erreicht die Claude-CLI (`claude_cli::without_mentions`: jedes wird `＠`) | die CLI öffnet jede Datei, die ihr Prompt als `@pfad` nennt, und schickt den Inhalt mit – auch mit `--tools ""`, als Text und als stream-json (gemessen 2.1.327, Review 005). Sprechtext und Titel sind fremder Text; sie dürfen keine Datei dieses Rechners wählen. Nach einem Update der CLI neu messen: `cargo test real_mention -- --ignored` |
 | A18 | Texte aus Bildern (`visualStyle`, `remakePrompt`) merken sich Erkennung, aussortierte und gezeigte Slides (`slidesId`, `excluded`, `shown`); was da ist, bleibt, wenn es niemand neu machen könnte | sonst bliebe ein Text aus den falschen Bildern für immer – oder eine abgeschaltete KI versteckte einen fertigen Text (Review 005 #1, #4) |
 | A19 | Wie man fehlende Programme und ein Whisper-Modell bekommt, **zeigt** das Fenster nur: Befehl und Adresse als Text mit „Kopieren“ (`shared/copy-line/`, Werte in `core/tools/install-hints.ts`) | A2 bleibt: die App installiert und lädt nichts, startet keinen Paketmanager und öffnet keine Adresse (kein Opener-Plugin, kein `<a>`). Die Zwischenablage wird nur auf den Knopf beschrieben. Geprüft am 01.12.2026: die Homebrew-Formel `whisper.cpp` (alter Name `whisper-cpp`) liefert `whisper-cli` und nennt dieselbe Adresse für die Modelle |
+| A20 | Links kommen per **HTML5-Drag-and-drop** ins Fenster: `dragDropEnabled: false`, ein Satz Listener am `document` (`features/videos/link-drop.ts`), das ganze Fenster ist das Ziel (Design 007) | Tauris eigenes Drop-Ereignis nennt nur Dateipfade und hält – solange es an ist – jeden Drop vom WebView fern (gelesen in tauri-runtime-wry 2.13.0 und wry 0.58.2). Ein eigener nativer Handler wären drei Plattform-Implementierungen statt eines Web-Standards. Wer später Dateien aufs Fenster ziehen lassen will, braucht die Pfade wieder aus Rust |
+| A21 | Was ein Drag mitbringt, liest das Fenster (`drop-data.ts`, Markup über `DOMParser`), **beurteilt** wird es in Rust (`urls::parse_dropped`); der Name einer Zeile wird nur aus dem Drag geraten, nie aus dem Netz | Gemessen in WebKit: `DOMParser` (und `<template>`) lädt und startet nichts aus feindlichem HTML, `innerHTML` im lebenden Dokument dagegen schon (`.work/drop/domparser.swift`, Design 007 M2). Ein HTML-Leser in Rust wäre eine neue direkte Abhängigkeit für dieselbe Arbeit. Das Loslassen ist kein „Start“: ein Drag kann ein Versehen sein |
+| A22 | Der WebView lädt **nur die App**: Inline-Plugin `stay` mit `on_navigation` → `navigation::stays_in_app` | ein WebView folgt jedem Link und jeder Datei, die auf ihn fällt und die die Seite nicht annimmt. Das Fenster fängt Drops ab (A20); Rust ist die zweite Linie und gilt auch für alles, was kein Drop ist |
 | A8 | Texte zur Laufzeit aus Katalogen (en = Quelle, de dazu), Sprache des Systems beim Start | Mechanik aus Files and Folders (Design 015); eine Einstellung für die Sprache kommt mit den Einstellungen |
 
 ## Übernommen aus Files and Folders
@@ -155,6 +158,23 @@ connect-src 'self' ipc: http://ipc.localhost
 Der Editor wird nicht gebündelt: `angular.json` legt `editlicious-editor.js`, `worker-*.js`, `ed_wasm.js` und
 `ed_wasm_bg.wasm` als Assets nach `editlicious/`, und `shared/text-view/` lädt das Modul zur Laufzeit von dort. So
 findet es Worker und Engine neben sich (sie werden relativ zum Modul gesucht) – im Dev-Server wie im Paket.
+
+### Drops und Navigation (Design 007)
+
+- **Alles in einem Drag ist Text einer fremden Webseite.** Das Fenster begrenzt ihn (`text/uri-list` und
+  `text/plain` je 64 KiB und nur ganze Zeilen, Markup über 128 KiB wird nicht gelesen, höchstens 50 Paare aus
+  Adresse und Titel) und reicht ihn an `parse_dropped_links`; Rust begrenzt noch einmal (zusammen 256 KiB) und
+  prüft jede Adresse mit `urls::check_one`. Markup wird in ein eigenes Dokument geparst (`DOMParser`), aus dem nur
+  `href`, Text, `title`, `aria-label` und `alt` gelesen werden – es berührt das Dokument des Fensters nie.
+- **Ein Drop nennt nie eine Datei.** `file:`, ein bloßer Pfad, `javascript:` und `data:` scheitern an `check_one`
+  und werden nur gezählt; `parse_dropped` kennt weder Platte noch `PickedFiles`. Videodateien kommen weiter nur
+  über den Dialog in Rust.
+- **Jeder Drag von außen wird der Seite weggenommen** (`preventDefault`, keine Weitergabe), auch während ein Job
+  läuft oder ein Dialog offen ist: nichts landet in einem Eingabefeld oder im Editor, nichts navigiert. Ein Drag,
+  der im Fenster begann, bleibt unberührt.
+- **Navigation:** erlaubt sind `tauri://localhost`, `http(s)://tauri.localhost` und – nur im Dev-Build – die
+  `devUrl`. Alles andere lehnt `navigation::stays_in_app` ab.
+- Kein Netz: Beim Loslassen startet kein Programm. Fehlt der Titel, bleibt der Targetname leer.
 
 ### Fähigkeiten des Fensters
 

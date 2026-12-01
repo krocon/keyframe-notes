@@ -13,6 +13,10 @@
 
 ## 1. Stand
 
+- **Prompt 007 (Links aus dem Browser ziehen) ist umgesetzt** (`prompts/done/007-links-ziehen*.md`): Ein Link, der
+  aufs Fenster gezogen wird, wird eine Zeile; der Targetname ist aus dem Titel geraten, den der Drag mitbringt –
+  ohne Netz. Dafür ist `dragDropEnabled` aus, und der WebView lädt nur noch die App (`navigation.rs`). Gemessen ist
+  nur Safari (Titel-Link, Adresszeile); Chrome, Firefox und der Drop im echten Fenster stehen in `TODO.md` §1.
 - **Prompt 006 (Pakete und Release) ist umgesetzt** (`prompts/done/006-pakete-und-release*.md`): Version 0.2.0,
   eigenes Icon, Bundle-Ziele für macOS/Windows/Linux, `THIRD-PARTY-NOTICES.txt`, CI-Vorlagen unter `docs/ci/` (`release.yml` ist eingeschaltet),
   `docs/release.md`. Gebaut und angesehen: `.app`/`.dmg` auf Marcs Mac. **Getaggt:** `v0.2.0` (auf Marcs Ja vom 01.12.2026). Der Release-Workflow hat daraus Pakete für macOS, Windows und Linux gebaut und einen **Release-Entwurf** angelegt – **nicht veröffentlicht**; Windows- und Linux-Pakete hat noch niemand gestartet.
@@ -82,7 +86,9 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   app/core/i18n/             Laufzeit-i18n; Kataloge je Feature `*-texts.ts` + `*-texts.de.ts`, catalogs.spec.ts
   app/features/videos/       VideosStore (Root: Zeilen, Prüfung, der eine Job, Zustimmung), videos-logic.ts (rein),
                              VideoList (Zielordner, Knöpfe), VideoTable (GuiExpert Table, editierbare Zellen),
-                             video-table-model.ts (rein: Spalten, `changedCells` – welche Zellen neu zu zeichnen sind)
+                             video-table-model.ts (rein: Spalten, `changedCells` – welche Zellen neu zu zeichnen sind),
+                             LinkDrop (das ganze Fenster nimmt Links aus dem Browser; Listener am `document`),
+                             drop-data.ts (rein: was ein Drag mitbringt, begrenzt und ohne das Dokument zu berühren)
   app/features/result/       ResultStore (Root: Ordner der gewählten Zeile, Text je Reiter), ResultView (Reiter),
                              SlideTable (GuiExpert Table), SlideGrid (Cover Grid: durchsehen, aussortieren),
                              SlidePictures (die `<img>` der letzten Zeilen und Kacheln, für Repaints)
@@ -96,10 +102,12 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   styles.css                 Design-Tokens hell/dunkel, `.btn`, `.field`
   styles/ge-table-theme.css  GuiExpert-Brücke: einzige Stelle mit `--ge-table-*`
 src-tauri/                   Rust (Tauri 2)
-  src/lib.rs                 Module, Zustand, Schema `knslide`, Registrierung der Commands
+  src/lib.rs                 Module, Zustand, Schema `knslide`, Plugin `stay` (Navigation), Registrierung der Commands
+  src/navigation.rs          `stays_in_app`: der WebView lädt nur die App
   src/commands.rs            dünne Command-Schicht (`blocking`, `job_env`, Test `command_rules`)
   src/error.rs               AppError (serde snake_case)
-  src/urls.rs, target.rs     URL prüfen; Targetname, Prüfung der ganzen Liste, „gehört der Ordner uns?“
+  src/urls.rs, target.rs     URL prüfen, Links eines Drops (`parse_dropped`); Targetname, Prüfung der ganzen
+                             Liste, „gehört der Ordner uns?“
   src/sources.rs             Quelle einer Zeile: URL oder im Dialog gewählte Videodatei (`PickedFiles`, `file://`)
   src/ffprobe.rs             ffprobe (neben ffmpeg) für lokale Dateien: Argumente, Ausgabe feindlich lesen
   src/manifest.rs            `keyframe-notes.json` (Schema v1), Stufen und ihre Zustände
@@ -172,6 +180,14 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
 - **Alles aus dem Netz ist feindlich:** Titel, Untertitel, Ausgaben von yt-dlp und ffmpeg, Antworten der KI. Jede
   Größe vor der Allokation begrenzen, nichts davon loggen, im UI nur als Text (Interpolation/`textContent`), nie
   `innerHTML`. Der Sprechtext steht in KI-Anfragen zwischen Zufallsmarken als Daten.
+- **Ein Drag von außen ist feindlicher Text und gehört allein `LinkDrop`** (Design 007). Das Fenster begrenzt, was
+  er mitbringt, und liest Markup nur über `DOMParser` in ein eigenes Dokument (`drop-data.ts`); jede Adresse und
+  jeden Titel beurteilt Rust (`urls::parse_dropped`). Ein Drop macht nie eine Datei zur Quelle und geht nie ins
+  Netz. `LinkDrop` nimmt **jeden** Drag von außen der Seite weg (`preventDefault`, keine Weitergabe) – auch wenn
+  gerade nichts angenommen wird; wer irgendwo ein eigenes `drop` braucht, erweitert `LinkDrop`, statt daneben zu
+  lauschen. `dragDropEnabled` bleibt aus (mit Tauris Handler sieht die Seite keinen Drop).
+- **Der WebView lädt nur die App** (`navigation::stays_in_app`, Plugin `stay` in `lib.rs`): kein Link, keine
+  Datei, kein `window.location`. Wer eine weitere Herkunft braucht, trägt sie dort mit Test ein.
 - **Netz nur auf Zutun des Nutzers:** „Namen vorschlagen“, „Start“. Vor der ersten Anfrage an einen KI-Anbieter
   zeigt ein Dialog, was wohin geschickt wird, und fragt einmal. Ändert sich, **was** geschickt wird, steigt
   `settings::CONSENT_VERSION` (und `CONSENT_VERSION` in `settings.models.ts`) – eine ältere Zustimmung zählt dann

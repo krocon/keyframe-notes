@@ -15,7 +15,7 @@ Regeln stehen in [`000-arbeitsweise.md`](000-arbeitsweise.md). Zu jedem Prompt g
 | 004 | [Slides durchsehen und Texte bearbeiten](done/004-slides-durchsehen.md) | `slides-durchsehen` / `feat/slides-durchsehen` | 001 | umgesetzt ([Design](done/004-slides-durchsehen.design.md)) |
 | 005 | [Bildsprache per KI](done/005-bildsprache.md) | `bildsprache` / `feat/bildsprache` | 001, 004 | umgesetzt ([Design](done/005-bildsprache.design.md)) |
 | 006 | [Pakete und Release](done/006-pakete-und-release.md) | `pakete` / `feat/pakete` | 001 | umgesetzt ([Design](done/006-pakete-und-release.design.md)) · `v0.2.0` getaggt, Release-Entwurf mit Paketen aus der CI; offen: veröffentlichen |
-| 007 | [Links aus dem Browser ins Fenster ziehen](007-links-ziehen.md) | `links-ziehen` / `feat/links-ziehen` | 001, 003 | in Arbeit · [Design](007-links-ziehen.design.md) freigegeben |
+| 007 | [Links aus dem Browser ins Fenster ziehen](done/007-links-ziehen.md) | `links-ziehen` / `feat/links-ziehen` | 001, 003 | umgesetzt ([Design](done/007-links-ziehen.design.md)) · offen: Drags aus Chrome und Firefox und der Drop im echten Fenster |
 
 ## Nächste Prompts
 
