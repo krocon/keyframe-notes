@@ -421,6 +421,70 @@ pub async fn read_artefact(
     .await
 }
 
+/// Runs a change the user makes by hand in the folder of a video – never while a job runs –
+/// and answers with the folder as it is afterwards.
+async fn edit_then_load(
+    state: State<'_, AppState>,
+    target_dir: String,
+    target_name: String,
+    change: impl FnOnce(&str, &str) -> Result<(), AppError> + Send + 'static,
+) -> Result<Option<VideoResult>, AppError> {
+    let jobs = state.jobs.clone();
+    let tokens = state.tokens.clone();
+    blocking("Changing the folder", move || {
+        jobs.when_idle(|| change(&target_dir, &target_name))?;
+        result::load_result(&target_dir, &target_name, &tokens)
+    })
+    .await
+}
+
+/// Sorts slides out (or takes them back in) – named by their numbers. Nothing is deleted.
+#[tauri::command]
+pub async fn set_slides_excluded(
+    state: State<'_, AppState>,
+    target_dir: String,
+    target_name: String,
+    numbers: Vec<usize>,
+    excluded: bool,
+) -> Result<Option<VideoResult>, AppError> {
+    edit_then_load(state, target_dir, target_name, move |dir, name| {
+        crate::edit::set_slides_excluded(dir, name, &numbers, excluded)
+    })
+    .await
+}
+
+/// Writes the notes again from the slides and the transcript – also over edited notes.
+#[tauri::command]
+pub async fn rewrite_notes(
+    state: State<'_, AppState>,
+    target_dir: String,
+    target_name: String,
+) -> Result<Option<VideoResult>, AppError> {
+    edit_then_load(state, target_dir, target_name, crate::edit::rewrite_notes).await
+}
+
+/// Saves a text the user edited: the notes, the summary or the remake prompt – named by kind.
+#[tauri::command]
+pub async fn save_artefact(
+    state: State<'_, AppState>,
+    target_dir: String,
+    target_name: String,
+    kind: ArtefactKind,
+    text: String,
+) -> Result<Option<VideoResult>, AppError> {
+    if text.len() as u64 > pipeline::MAX_TEXT_FILE {
+        return Err(AppError::new(
+            AppErrorCode::TooMany,
+            "The text is too long",
+            None,
+        ));
+    }
+    edit_then_load(state, target_dir, target_name, move |dir, name| {
+        crate::edit::save_artefact(dir, name, kind, &text)
+    })
+    .await
+}
+
 /// Shows the folder of a video (or the target folder) in the file manager of the system.
 #[tauri::command]
 pub async fn show_target_folder(

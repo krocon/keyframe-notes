@@ -435,6 +435,17 @@ impl JobManager {
         }
     }
 
+    /// Runs `f` while no job runs – and none can start meanwhile. `job_busy` otherwise. For
+    /// what changes the folder of a video by hand: a running job holds its manifest in memory
+    /// and would write over the change.
+    pub fn when_idle<T>(&self, f: impl FnOnce() -> Result<T, AppError>) -> Result<T, AppError> {
+        let current = self.current.lock().unwrap_or_else(|e| e.into_inner());
+        if current.is_some() {
+            return Err(err(AppErrorCode::JobBusy, "A job runs already"));
+        }
+        f()
+    }
+
     pub fn busy(&self) -> bool {
         self.current
             .lock()
@@ -856,6 +867,9 @@ mod tests {
             )
             .unwrap();
         assert!(manager.busy());
+        // while it runs, nothing changes a folder by hand
+        let e = manager.when_idle(|| Ok(())).unwrap_err();
+        assert_eq!(e.code, AppErrorCode::JobBusy);
         let (_, other) = collect();
         let e = manager
             .start(
@@ -883,6 +897,7 @@ mod tests {
             brief(&events.lock().unwrap()).last().unwrap(),
             "done Cancelled"
         );
+        assert_eq!(manager.when_idle(|| Ok(7)).unwrap(), 7);
         assert!(!f.dir("v").join("video.webm").exists());
         // the next job may start
         f.flag("download-hang", false);

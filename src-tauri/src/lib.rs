@@ -4,6 +4,7 @@
 pub mod about;
 pub mod ai;
 pub mod commands;
+pub mod edit;
 pub mod error;
 pub mod ffmpeg;
 pub mod ffprobe;
@@ -68,6 +69,9 @@ pub fn run() {
             commands::load_result,
             commands::read_artefact,
             commands::show_target_folder,
+            commands::set_slides_excluded,
+            commands::rewrite_notes,
+            commands::save_artefact,
             commands::ai_key_status,
             commands::set_ai_key,
             commands::delete_ai_key,

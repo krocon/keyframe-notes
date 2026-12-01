@@ -350,9 +350,20 @@ fn a_run_writes_every_artefact() {
             "0001_00-00-00.jpg",
             "0002_00-00-03.jpg",
             "0003_00-00-06.jpg",
-            "slides.json"
+            "slides.json",
+            "thumbs"
         ]
     );
+    assert_eq!(
+        files(&dir.join("slides/thumbs")),
+        [
+            "0001_00-00-00.jpg",
+            "0002_00-00-03.jpg",
+            "0003_00-00-06.jpg"
+        ],
+        "a small picture of every slide, under the same name"
+    );
+
     assert_eq!(
         files(&dir.join("ai")),
         [
@@ -434,8 +445,8 @@ fn a_run_writes_every_artefact() {
     let ff = f.calls("ff-calls.log");
     assert_eq!(
         ff.len(),
-        1 + 3 + 3,
-        "analysis, three frames, three scaled pictures"
+        1 + 3 + 3 + 3,
+        "analysis, three frames with their previews, three pictures for the AI"
     );
     assert!(ff[0].contains("-i video.webm") && ff[0].ends_with("pipe:1"));
     // the first page stands from 0 s to 2.5 s: its picture is the frame before the last one
@@ -444,7 +455,23 @@ fn a_run_writes_every_artefact() {
         ffmpeg::VIDEO_FORMATS
     );
     assert!(ff[1].contains(&format!("-ss 2.000 {video}")), "{}", ff[1]);
-    assert!(ff[2].contains(&format!("-ss 5.000 {video}")));
+    assert!(ff[3].contains(&format!("-ss 5.000 {video}")));
+    // each preview is made from its picture, 480 pixels at most, in the same fresh folder
+    let work = ff[1]
+        .rsplit(' ')
+        .next()
+        .unwrap()
+        .strip_suffix("/slides/0001_00-00-00.jpg")
+        .unwrap();
+    assert!(work.starts_with(".tmp/w-KN"), "{work}");
+    assert!(
+        ff[2].contains(&format!(
+            "-format_whitelist image2 -i {work}/slides/0001_00-00-00.jpg"
+        )) && ff[2].contains("min(480,iw)")
+            && ff[2].ends_with(&format!("{work}/slides/thumbs/0001_00-00-00.jpg")),
+        "{}",
+        ff[2]
+    );
     assert!(
         ff.iter().all(|c| c.matches(" -i ").count() == 1
             && c.matches("-protocol_whitelist file -format_whitelist ")
@@ -488,7 +515,11 @@ fn a_second_start_skips_what_is_done() {
     let (r, _) = f.run(&env, "v");
     assert_eq!(r.unwrap(), None);
     assert_eq!(f.calls("yt-calls.log").len(), yt);
-    assert_eq!(f.calls("ff-calls.log").len(), ff + 1 + 3);
+    assert_eq!(
+        f.calls("ff-calls.log").len(),
+        ff + 1 + 3 + 3,
+        "analysis, pictures and previews"
+    );
     assert_eq!(
         f.manifest("v").stage(StageId::Slides).extra["params"]["minDwellSeconds"],
         1.0
@@ -1136,7 +1167,7 @@ fn a_video_file_of_this_machine_becomes_a_folder_without_the_network() {
     assert!(
         f.calls("ff-calls.log")
             .iter()
-            .all(|c| c.contains("-i video.mp4") || c.contains("-i slides/"))
+            .all(|c| c.contains("-i video.mp4") || c.contains("slides/"))
     );
     assert_eq!(
         *seen.video.lock().unwrap(),
@@ -1350,6 +1381,64 @@ fn a_copy_that_was_interrupted_leaves_no_video_and_the_next_start_copies_again()
 }
 
 #[test]
+fn a_folder_without_previews_gets_them_and_links_are_not_written_through() {
+    let f = Fixture::new();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let thumbs = f.dir("v").join("slides/thumbs");
+    // a folder as an earlier version wrote it
+    std::fs::remove_dir_all(&thumbs).unwrap();
+    let before = f.calls("ff-calls.log").len();
+    let (r, seen) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let ff = f.calls("ff-calls.log");
+    assert_eq!(
+        ff.len(),
+        before + 3,
+        "three previews – no analysis, no new pictures"
+    );
+    assert!(
+        ff[before..]
+            .iter()
+            .all(|c| c.contains("-i slides/000") && c.contains("min(480,iw)"))
+    );
+    assert_eq!(files(&thumbs).len(), 3);
+    assert!(
+        seen.stages
+            .lock()
+            .unwrap()
+            .contains(&(StageId::Slides, StageState::Done))
+    );
+    // now they are there: nothing runs
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(f.calls("ff-calls.log").len(), before + 3);
+    // one preview was swapped for a link: it is replaced, the file behind it stays
+    let victim = f.bin.join("victim");
+    std::fs::write(&victim, "mine").unwrap();
+    std::fs::remove_file(thumbs.join("0002_00-00-03.jpg")).unwrap();
+    std::os::unix::fs::symlink(&victim, thumbs.join("0002_00-00-03.jpg")).unwrap();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine");
+    assert!(crate::fs_atomic::is_plain_file(
+        &thumbs.join("0002_00-00-03.jpg")
+    ));
+    // `thumbs` itself as a link out of the folder: nothing is written there, the slides stay
+    std::fs::remove_dir_all(&thumbs).unwrap();
+    let outside = f.bin.join("draussen");
+    std::fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, &thumbs).unwrap();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None, "no reason to fail the stage");
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    assert_eq!(
+        f.manifest("v").stage(StageId::Slides).state,
+        StageState::Done
+    );
+}
+
+#[test]
 fn a_foreign_folder_is_never_touched() {
     let f = Fixture::new();
     let foreign = f.dir("urlaub");
@@ -1478,7 +1567,7 @@ fn cancelling_the_slides_leaves_no_slides_folder() {
     let (r, _) = f.run(&f.env(None), "v");
     assert_eq!(r.unwrap(), None);
     assert_eq!(f.calls("yt-calls.log").len(), 3, "nothing was loaded twice");
-    assert_eq!(files(&dir.join("slides")).len(), 4);
+    assert_eq!(files(&dir.join("slides")).len(), 5);
 }
 
 #[test]

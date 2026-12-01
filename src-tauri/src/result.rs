@@ -79,8 +79,13 @@ pub struct SlideView {
     pub stand_seconds: f64,
     /// `knslide://localhost/<token>` – shown as an image, never taken apart.
     pub image_url: String,
-    /// The text spoken while the slide stands.
+    /// The small picture for tables and grids (the full one when there is no preview).
+    pub thumb_url: String,
+    /// The text spoken while the slide stands (empty for a slide that is sorted out: its
+    /// text belongs to the slide before).
     pub text: String,
+    /// The user sorted the slide out.
+    pub excluded: bool,
 }
 
 /// Keep in sync with `VideoResult` in `src/app/core/results/results.models.ts`.
@@ -98,6 +103,8 @@ pub struct VideoResult {
     pub numbers: Option<Numbers>,
     /// The texts that exist.
     pub artefacts: Vec<ArtefactKind>,
+    /// The texts the user saved by hand – no run writes over them.
+    pub edited: Vec<ArtefactKind>,
 }
 
 /// The tokens of the slide pictures, in memory only.
@@ -212,23 +219,36 @@ pub fn load_result(
     } else {
         Vec::new()
     };
-    let files: Vec<PathBuf> = infos
-        .iter()
-        .map(|s| dir.join("slides").join(&s.file))
-        .collect();
+    // every slide has two addresses: the picture and its preview (the picture itself when
+    // there is none – a folder written before previews existed)
+    let folder = dir.join("slides");
+    let mut files: Vec<PathBuf> = infos.iter().map(|s| folder.join(&s.file)).collect();
+    files.extend(infos.iter().map(|s| {
+        let thumb = folder.join("thumbs").join(&s.file);
+        if is_plain_file(&thumb) {
+            thumb
+        } else {
+            folder.join(&s.file)
+        }
+    }));
     let issued = tokens.issue(&dir, &files);
+    let (pictures, previews) = issued.split_at(infos.len());
+    // the text is dealt out among the slides that stay; one that is sorted out has none
+    let kept = pipeline::included(infos.clone());
     let segments = transcript.as_ref().map_or(&[][..], |t| &t.segments);
-    let (_, texts) = crate::notes::texts_per_slide(&infos, segments);
+    let (_, texts) = crate::notes::texts_per_slide(&kept, segments);
+    let mut text_of: HashMap<usize, String> = kept.iter().map(|s| s.n).zip(texts).collect();
     let slides = infos
         .iter()
-        .zip(issued)
-        .zip(texts)
-        .map(|((s, token), text)| SlideView {
+        .zip(pictures.iter().zip(previews))
+        .map(|(s, (picture, preview))| SlideView {
             n: s.n,
             time: s.time,
             stand_seconds: s.stand_seconds,
-            image_url: image_url(&token),
-            text,
+            image_url: image_url(picture),
+            thumb_url: image_url(preview),
+            text: text_of.remove(&s.n).unwrap_or_default(),
+            excluded: s.excluded,
         })
         .collect();
     let stages = StageId::ALL
@@ -246,7 +266,7 @@ pub fn load_result(
         })
         .collect();
     let numbers = (transcript.is_some() || !infos.is_empty())
-        .then(|| pipeline::numbers_of(&m, transcript.as_ref(), &infos));
+        .then(|| pipeline::numbers_of(&m, transcript.as_ref(), &kept));
     Ok(Some(VideoResult {
         target_name: name.to_string(),
         url: m.source.url.clone(),
@@ -260,6 +280,12 @@ pub fn load_result(
         artefacts: ArtefactKind::ALL
             .into_iter()
             .filter(|k| is_plain_file(&k.file(&dir)))
+            .collect(),
+        edited: ArtefactKind::ALL
+            .into_iter()
+            .filter(|k| {
+                crate::edit::stage_of(*k).is_some_and(|stage| crate::edit::is_edited(&m, stage))
+            })
             .collect(),
     }))
 }
@@ -386,10 +412,21 @@ mod tests {
             url.starts_with("knslide://localhost/KN")
                 || url.starts_with("http://knslide.localhost/KN")
         );
-        assert_eq!(
-            tokens.serve(&format!("/{token}")).unwrap(),
-            b"JPEG .tmp/slides/0001_00-00-00.jpg"
+        let served = String::from_utf8(tokens.serve(&format!("/{token}")).unwrap()).unwrap();
+        assert!(
+            served.starts_with("JPEG .tmp/w-KN") && served.ends_with("/slides/0001_00-00-00.jpg"),
+            "{served}"
         );
+        // the small picture has an address of its own
+        let thumb = r.slides[0].thumb_url.rsplit('/').next().unwrap();
+        assert_ne!(thumb, token);
+        let served = String::from_utf8(tokens.serve(&format!("/{thumb}")).unwrap()).unwrap();
+        assert!(
+            served.ends_with("/slides/thumbs/0001_00-00-00.jpg"),
+            "{served}"
+        );
+        assert!(r.slides.iter().all(|s| !s.excluded));
+        assert!(r.edited.is_empty());
         for bad in [
             "/",
             "/KN00",
@@ -409,6 +446,52 @@ mod tests {
         assert_eq!(json["slides"][0]["standSeconds"], 3.0);
         assert_eq!(json["numbers"]["wordsPerMinute"], 160.0);
         assert_eq!(json["artefacts"][3], "remakePrompt");
+    }
+
+    #[test]
+    fn slides_that_are_sorted_out_and_texts_that_were_edited() {
+        let f = finished();
+        let t = f.target.to_string_lossy().into_owned();
+        let tokens = SlideTokens::default();
+        crate::edit::set_slides_excluded(&t, "v ü", &[2], true).unwrap();
+        crate::edit::save_artefact(&t, "v ü", ArtefactKind::Summary, "meins").unwrap();
+        let r = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+        // the grid shows every slide; the one that is sorted out says so and has no text
+        assert_eq!(r.slides.len(), 3);
+        assert_eq!(
+            r.slides.iter().map(|s| s.excluded).collect::<Vec<_>>(),
+            [false, true, false]
+        );
+        assert_eq!(r.slides[1].text, "");
+        assert_eq!(
+            r.slides[0].text,
+            "Willkommen zu diesem Probevideo über Ordner, hier steht die zweite Seite mit ihrem eigenen Text.",
+            "its text belongs to the slide before"
+        );
+        assert!(
+            tokens
+                .serve(r.slides[1].image_url.rsplit_once("localhost").unwrap().1)
+                .is_some()
+        );
+        // the numbers count what stays
+        let n = r.numbers.as_ref().unwrap();
+        assert_eq!((n.slides, n.mean_stand_seconds), (2, 3.0));
+        assert_eq!(r.edited, [ArtefactKind::Summary]);
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["slides"][1]["excluded"], true);
+        assert!(
+            json["slides"][1]["thumbUrl"]
+                .as_str()
+                .unwrap()
+                .contains("/KN")
+        );
+        assert_eq!(json["edited"], serde_json::json!(["summary"]));
+        // a folder without previews: the address of the preview leads to the picture
+        std::fs::remove_dir_all(f.dir("v ü").join("slides/thumbs")).unwrap();
+        let r = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+        let thumb = r.slides[0].thumb_url.rsplit('/').next().unwrap();
+        let served = String::from_utf8(tokens.serve(&format!("/{thumb}")).unwrap()).unwrap();
+        assert!(served.ends_with("/slides/0001_00-00-00.jpg"), "{served}");
     }
 
     #[test]

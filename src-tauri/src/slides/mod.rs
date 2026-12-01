@@ -324,6 +324,10 @@ pub struct SlideInfo {
     pub file: String,
     /// The hash of the picture, 16 hex digits.
     pub hash: String,
+    /// The user sorted this slide out (`edit.rs`): it stays on disk, but is no part of the
+    /// notes, the numbers or what goes to an AI. Only written when it is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub excluded: bool,
 }
 
 pub fn file_name(n: usize, time: f64) -> String {
@@ -345,6 +349,7 @@ pub fn slide_infos(picks: &[Pick]) -> Vec<SlideInfo> {
                 stand_seconds: (p.end + 1 - p.start) as f64 / fps,
                 file: file_name(i + 1, time),
                 hash: format!("{:016x}", p.hash),
+                excluded: false,
             }
         })
         .collect()

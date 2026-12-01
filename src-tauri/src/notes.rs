@@ -151,6 +151,7 @@ mod tests {
             stand_seconds: stand,
             file: crate::slides::file_name(n, time),
             hash: "0".repeat(16),
+            excluded: false,
         }
     }
 

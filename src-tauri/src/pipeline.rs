@@ -38,6 +38,8 @@ pub const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
 /// `transcript.json` with the time of every word is larger than subtitles.
 pub const MAX_TRANSCRIPT_FILE: u64 = whisper::MAX_JSON_BYTES;
 const MAX_AI_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+/// The long edge of a preview picture (`slides/thumbs/`): what tables and grids show.
+pub const THUMB_EDGE: u32 = 480;
 const AI_IMAGE_EDGE: u32 = 1568;
 const TMP: &str = ".tmp";
 
@@ -332,6 +334,27 @@ pub fn read_slides(dir: &Path) -> Result<Vec<SlideInfo>, AppError> {
         .filter(|s| valid_slide_file(&s.file) && s.time.is_finite() && s.stand_seconds.is_finite())
         .take(1000)
         .collect())
+}
+
+/// The slides that are not sorted out – what notes, numbers and AI requests are made from.
+pub fn included(slides: Vec<SlideInfo>) -> Vec<SlideInfo> {
+    slides.into_iter().filter(|s| !s.excluded).collect()
+}
+
+/// `notes.md` of a folder as it would be written now: the slides that are not sorted out and
+/// the transcript, when there is one.
+pub fn notes_of(dir: &Path, manifest: &Manifest) -> Result<String, AppError> {
+    let slides = included(read_slides(dir)?);
+    let transcript = if manifest.is_done(StageId::Transcript) {
+        read_transcript(dir)?
+    } else {
+        None
+    };
+    Ok(notes::notes_markdown(
+        &manifest.video.title,
+        &slides,
+        transcript.as_ref(),
+    ))
 }
 
 /// `transcript.json` of a video folder.
@@ -1076,7 +1099,12 @@ impl Work<'_> {
             && self.manifest.stage(StageId::Slides).extra.get("params") == Some(&params)
             && is_plain_file(&self.dir.join("slides").join("slides.json"))
         {
-            return Ok(StageResult::Kept);
+            // a folder of an earlier version has no preview pictures yet: they are made now.
+            // A failure there is no reason to detect the slides again
+            match self.missing_thumbs() {
+                Err(e) if e.code == AppErrorCode::Cancelled => return Err(e),
+                _ => return Ok(StageResult::Kept),
+            }
         }
         // 1. look at the whole video in small grey frames
         let expected = self.manifest.video.duration_seconds * f64::from(slides::SAMPLE_FPS);
@@ -1109,26 +1137,49 @@ impl Work<'_> {
         let frames = detector.frames();
         let picks = slides::select(&detector.finish(), &self.env.slides);
         let infos = slides::slide_infos(&picks);
-        // 2. fetch the pictures in full size into a temp folder
-        let tmp = self.dir.join(TMP).join("slides");
-        let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(&tmp).map_err(|e| io(&e, &tmp))?;
+        // 2. fetch the pictures in full size – and a small one of each – into a fresh folder
+        let (work, work_dir) = self.fresh_work_dir()?;
+        let result = self.write_slides(&video, &infos, &work, &work_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+        result?;
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso())
+                .set("count", infos.len())
+                .set("frames", frames)
+                .set("thumbs", true)
+                .set("params", params),
+        ))
+    }
+
+    /// The pictures of the slides, their previews and `slides.json` in `work`; then the
+    /// finished folder replaces `slides/` in one step.
+    fn write_slides(
+        &mut self,
+        video: &str,
+        infos: &[SlideInfo],
+        work: &str,
+        work_dir: &Path,
+    ) -> Result<(), AppError> {
+        let tmp = work_dir.join("slides");
+        std::fs::create_dir(&tmp).map_err(|e| io(&e, &tmp))?;
+        std::fs::create_dir(tmp.join("thumbs")).map_err(|e| io(&e, &tmp))?;
         for (i, s) in infos.iter().enumerate() {
-            let out = format!("{TMP}/slides/{}", s.file);
-            let args = ffmpeg::frame_args(&video, s.pick_time, &out);
+            let out = format!("{work}/slides/{}", s.file);
+            let args = ffmpeg::frame_args(video, s.pick_time, &out);
             let done = self.run_program(
                 &self.env.programs.ffmpeg,
                 &args,
                 Some(FRAME_TIMEOUT),
                 &mut |_| {},
             )?;
-            if !done.success || !tmp.join(&s.file).is_file() {
+            if !done.success || !is_plain_file(&tmp.join(&s.file)) {
                 return Err(failed(
                     AppErrorCode::SlidesFailed,
                     ytdlp::error_text(&done.stderr),
                     None,
                 ));
             }
+            self.thumb(&out, &format!("{work}/slides/thumbs/{}", s.file))?;
             let mut p = Progress::fraction((i + 1) as f64, infos.len() as f64);
             p.fraction = p.fraction.map(|f| 0.75 + f * 0.25);
             self.progress(StageId::Slides, p);
@@ -1136,7 +1187,7 @@ impl Work<'_> {
         let json = serde_json::to_vec_pretty(&infos)
             .map_err(|e| failed(AppErrorCode::Internal, e.to_string(), None))?;
         write(&tmp.join("slides.json"), &json)?;
-        // 3. the finished folder replaces the old one in one step
+        // the finished folder replaces the old one in one step
         self.cancel.check()?;
         let target = self.dir.join("slides");
         match std::fs::symlink_metadata(&target) {
@@ -1144,13 +1195,67 @@ impl Work<'_> {
             Ok(_) => std::fs::remove_file(&target).map_err(|e| io(&e, &target))?,
             Err(_) => {}
         }
-        std::fs::rename(&tmp, &target).map_err(|e| io(&e, &target))?;
-        Ok(StageResult::Record(
-            StageRecord::done(&now_iso())
-                .set("count", infos.len())
-                .set("frames", frames)
-                .set("params", params),
-        ))
+        std::fs::rename(&tmp, &target).map_err(|e| io(&e, &target))
+    }
+
+    /// One preview picture: `picture` scaled down into `out` (both relative to the folder).
+    fn thumb(&self, picture: &str, out: &str) -> Result<(), AppError> {
+        let done = self.run_program(
+            &self.env.programs.ffmpeg,
+            &ffmpeg::scaled_args(picture, THUMB_EDGE, out),
+            Some(FRAME_TIMEOUT),
+            &mut |_| {},
+        )?;
+        if !done.success || !is_plain_file(&self.dir.join(out)) {
+            return Err(failed(
+                AppErrorCode::SlidesFailed,
+                ytdlp::error_text(&done.stderr),
+                None,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Makes the preview pictures that are missing (a folder written before there were any).
+    fn missing_thumbs(&mut self) -> Result<(), AppError> {
+        let folder = self.dir.join("slides");
+        let thumbs = folder.join("thumbs");
+        let slides = read_slides(&self.dir)?;
+        let missing: Vec<&SlideInfo> = slides
+            .iter()
+            .filter(|s| !is_plain_file(&thumbs.join(&s.file)))
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        // both are folders of ours inside a folder of ours – never links out of it
+        real_dir_or_absent(&folder).map_err(|e| io(&e, &folder))?;
+        real_dir_or_absent(&thumbs).map_err(|e| io(&e, &thumbs))?;
+        let (work, work_dir) = self.fresh_work_dir()?;
+        let result = (|| {
+            for s in &missing {
+                if !is_plain_file(&folder.join(&s.file)) {
+                    continue;
+                }
+                self.thumb(&format!("slides/{}", s.file), &format!("{work}/{}", s.file))?;
+            }
+            std::fs::create_dir_all(&thumbs).map_err(|e| io(&e, &thumbs))?;
+            for s in &missing {
+                let (from, to) = (work_dir.join(&s.file), thumbs.join(&s.file));
+                if is_plain_file(&from) {
+                    // a link or a folder under the name of a preview is replaced, not followed
+                    match std::fs::symlink_metadata(&to) {
+                        Ok(m) if m.is_dir() => continue,
+                        Ok(_) => std::fs::remove_file(&to).map_err(|e| io(&e, &to))?,
+                        Err(_) => {}
+                    }
+                    std::fs::rename(&from, &to).map_err(|e| io(&e, &to))?;
+                }
+            }
+            Ok(())
+        })();
+        let _ = std::fs::remove_dir_all(&work_dir);
+        result
     }
 
     // ---- notes ----
@@ -1159,13 +1264,18 @@ impl Work<'_> {
         if !self.manifest.is_done(StageId::Slides) {
             return Self::skipped("no_slides");
         }
-        let slides = read_slides(&self.dir)?;
-        let transcript = self.transcript_if_done()?;
-        let md = notes::notes_markdown(&self.manifest.video.title, &slides, transcript.as_ref());
+        // notes the user edited by hand are theirs: no run writes over them
+        if crate::edit::is_edited(&self.manifest, StageId::Notes)
+            && is_plain_file(&self.dir.join("notes.md"))
+        {
+            return Ok(StageResult::Kept);
+        }
+        let md = notes_of(&self.dir, &self.manifest)?;
         write(&self.dir.join("notes.md"), md.as_bytes())?;
-        Ok(StageResult::Record(
-            StageRecord::done(&now_iso()).set("withTranscript", transcript.is_some()),
-        ))
+        Ok(StageResult::Record(StageRecord::done(&now_iso()).set(
+            "withTranscript",
+            self.manifest.is_done(StageId::Transcript),
+        )))
     }
 
     fn transcript_if_done(&self) -> Result<Option<Transcript>, AppError> {
@@ -1237,6 +1347,16 @@ impl Work<'_> {
     }
 
     fn ai(&mut self, id: StageId) -> Result<StageResult, AppError> {
+        // a text the user wrote, pasted or edited is theirs – whatever provider is set now,
+        // and also when there is no transcript an AI could have written it from
+        let own = if id == StageId::RemakePrompt {
+            "remake-prompt.md"
+        } else {
+            "summary.md"
+        };
+        if crate::edit::is_edited(&self.manifest, id) && is_plain_file(&self.dir.join(own)) {
+            return Ok(StageResult::Kept);
+        }
         let Some(transcript) = self.transcript_if_done()? else {
             return Self::skipped("no_transcript");
         };
@@ -1246,8 +1366,9 @@ impl Work<'_> {
         } else {
             ("summary.request.md", "summary.md")
         };
+        // only the slides that were not sorted out count, and only they are shown to an AI
         let slides = if self.manifest.is_done(StageId::Slides) {
-            read_slides(&self.dir)?
+            included(read_slides(&self.dir)?)
         } else {
             Vec::new()
         };
