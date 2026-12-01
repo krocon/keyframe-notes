@@ -17,7 +17,7 @@ use crate::proc::child_env;
 use crate::result::{self, ArtefactKind, SlideTokens, VideoResult};
 use crate::secrets::{self, KeyStore, Keychain, Secret};
 use crate::settings::{self, AiProviderKind, Settings, SettingsFile};
-use crate::sources::{self, PickedFile, PickedFiles};
+use crate::sources::{self, Picked, PickedFiles};
 use crate::target::{self, RowCheck, RowInput};
 use crate::tools::{self, ToolsReport};
 use crate::urls::{self, MAX_URLS, UrlLines};
@@ -237,13 +237,14 @@ pub async fn pick_target_dir<R: Runtime>(
 pub async fn pick_video_files<R: Runtime>(
     state: State<'_, AppState>,
     window: WebviewWindow<R>,
-) -> Result<Vec<PickedFile>, AppError> {
+) -> Result<Picked, AppError> {
     let dialog = rfd::AsyncFileDialog::new()
         .set_parent(&window)
         .add_filter("Video", &sources::VIDEO_EXTENSIONS);
     let Some(files) = dialog.pick_files().await else {
-        return Ok(Vec::new());
+        return Ok(Picked::default());
     };
+    let beyond = files.len().saturating_sub(MAX_URLS);
     let paths: Vec<PathBuf> = files
         .iter()
         .take(MAX_URLS)
@@ -251,7 +252,9 @@ pub async fn pick_video_files<R: Runtime>(
         .collect();
     let picked = state.picked.clone();
     blocking("Reading the chosen files", move || {
-        Ok(sources::remember(&picked, &paths))
+        let mut taken = sources::remember(&picked, &paths);
+        taken.skipped += beyond;
+        Ok(taken)
     })
     .await
 }

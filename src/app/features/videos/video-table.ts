@@ -110,6 +110,8 @@ function inputCell(field: EditField, locked: () => boolean): Render {
       // a long path: its end (the file name) is what tells files apart
       el.title = row.url;
       el.classList.add('kn-input-file');
+      // once it is laid out: show the end of the path
+      requestAnimationFrame(() => (el.scrollLeft = el.scrollWidth));
     } else if (field === 'url' && row.title) {
       el.title = row.title;
     }

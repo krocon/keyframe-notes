@@ -100,6 +100,7 @@ import { SETTINGS_TEXTS } from './settings-texts';
             type="text"
             readonly
             [value]="store.settings().whisper.modelPath"
+            [title]="store.settings().whisper.modelPath"
             [placeholder]="t.whisperNoModel"
           />
           <button type="button" class="btn" (click)="pickModel()">{{ t.whisperChoose }}</button>

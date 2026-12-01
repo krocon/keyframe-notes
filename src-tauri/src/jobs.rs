@@ -161,6 +161,19 @@ fn url_error() -> AppError {
     err(AppErrorCode::InvalidUrl, "The URL is not valid")
 }
 
+/// Why the source of a row cannot be used. A picked file that is gone is named – its path
+/// came from the dialog of the system.
+fn source_error(reason: urls::UrlReason, raw: &str) -> AppError {
+    match reason {
+        urls::UrlReason::FileMissing => AppError::new(
+            AppErrorCode::NotFound,
+            "The video file is missing",
+            Some(Path::new(raw)),
+        ),
+        _ => url_error(),
+    }
+}
+
 fn target_error(reason: TargetReason) -> AppError {
     match reason {
         TargetReason::Name(_) => err(
@@ -221,8 +234,12 @@ fn process(
     let mut errors = false;
     for c in checks.iter().filter(|c| !c.ok) {
         errors = true;
+        let raw = rows
+            .iter()
+            .find(|r| r.id == c.id)
+            .map_or("", |r| r.url.as_str());
         let e = match (c.url_reason, c.target_reason) {
-            (Some(_), _) => url_error(),
+            (Some(r), _) => source_error(r, raw),
             (None, Some(r)) => target_error(r),
             (None, None) => err(AppErrorCode::Internal, "The row cannot be used"),
         };
@@ -233,9 +250,13 @@ fn process(
         // asked again: this is the source that is read
         match sources::check(&row.url, picked) {
             Ok(source) => runnable.push((row, source)),
-            Err(_) => {
+            Err(reason) => {
                 errors = true;
-                sink(JobEvent::failed(&row.id, StageId::Probe, url_error()));
+                sink(JobEvent::failed(
+                    &row.id,
+                    StageId::Probe,
+                    source_error(reason, &row.url),
+                ));
             }
         }
     }
@@ -745,7 +766,7 @@ mod tests {
         *needs_seen.lock().unwrap() = None;
         let (end, b) = run(vec![row("1", &chosen, "weg")]);
         assert_eq!(end, JobEnd::DoneWithErrors);
-        assert_eq!(b, ["1 Probe Failed InvalidUrl", "done DoneWithErrors"]);
+        assert_eq!(b, ["1 Probe Failed NotFound", "done DoneWithErrors"]);
         assert_eq!(*needs_seen.lock().unwrap(), None);
         assert!(!f.dir("weg").exists());
     }

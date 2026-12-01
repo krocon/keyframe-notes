@@ -189,6 +189,35 @@ pub fn whisper_from(report: &crate::tools::ToolsReport, model_path: &str) -> Opt
     }
 }
 
+/// Size and time of the last change (seconds since 1970) of a source file.
+fn file_identity(file: &Path) -> Option<(u64, u64)> {
+    let m = std::fs::metadata(file).ok()?;
+    let modified = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some((m.len(), modified))
+}
+
+/// Whether the file a folder was made from is still the file at its path. `true` when the
+/// folder does not say (nothing was probed yet).
+fn same_file(manifest: &Manifest, file: &Path) -> bool {
+    let probe = manifest.stage(StageId::Probe);
+    if probe.state != StageState::Done {
+        return true;
+    }
+    let recorded = (
+        probe.extra.get("size").and_then(Value::as_u64),
+        probe.extra.get("modified").and_then(Value::as_u64),
+    );
+    match (recorded, file_identity(file)) {
+        ((Some(size), Some(modified)), Some(now)) => (size, modified) == now,
+        _ => true,
+    }
+}
+
 fn failed(code: AppErrorCode, message: impl Into<String>, path: Option<&Path>) -> AppError {
     AppError::new(code, message, path)
 }
@@ -504,10 +533,14 @@ impl Work<'_> {
         v.width = facts.width;
         v.height = facts.height;
         v.fps = facts.fps;
+        let (size, modified) = file_identity(file).unwrap_or_default();
         Ok(StageResult::Record(
             StageRecord::done(&now_iso())
                 .set("local", true)
-                .set("audio", facts.audio),
+                .set("audio", facts.audio)
+                // which file this was: the same path may hold another video tomorrow
+                .set("size", size)
+                .set("modified", modified),
         ))
     }
 
@@ -561,7 +594,12 @@ impl Work<'_> {
                 .map(|()| (how, bytes))
                 .map_err(|e| io(&e, &target)),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Err(proc::cancelled()),
-            Err(e) => Err(io(&e, file)),
+            // reading or writing failed – which side, the message says
+            Err(e) => Err(failed(
+                AppErrorCode::DownloadFailed,
+                format!("The video could not be copied: {e}"),
+                None,
+            )),
         };
         let _ = std::fs::remove_dir_all(&work_dir);
         let (how, bytes) = result?;
@@ -748,6 +786,10 @@ impl Work<'_> {
         {
             return Ok(StageResult::Kept);
         }
+        // ffprobe found no sound track: there is nothing to listen to
+        if self.silent() && self.env.whisper.is_some() {
+            return Self::missing("no_audio");
+        }
         let mut model = None;
         let t = match self.youtube_transcript() {
             Ok(Some(t)) => t,
@@ -770,6 +812,7 @@ impl Work<'_> {
                     }
                 },
                 (None, Err(e)) => return Err(e),
+                (None, Ok(_)) if self.silent() => return Self::missing("no_audio"),
                 // a file of this machine has no subtitles to ask for
                 (None, Ok(_)) if self.file.is_some() => {
                     return Self::missing("no_subtitles_local");
@@ -801,6 +844,12 @@ impl Work<'_> {
             record = record.set("model", model);
         }
         Ok(StageResult::Record(record))
+    }
+
+    /// A video file of this machine without a sound track (as ffprobe saw it).
+    fn silent(&self) -> bool {
+        self.file.is_some()
+            && self.manifest.stage(StageId::Probe).extra.get("audio") == Some(&Value::Bool(false))
     }
 
     /// The subtitles YouTube has in the language of the video. `Ok(None)`: there are none.
@@ -1363,6 +1412,17 @@ pub fn run_video(
             .filter(|m| m.source.url == url)
             .ok_or_else(|| target_error(TargetReason::Exists, &dir))?,
     };
+    // the same path, but another video (exported again, replaced): the folder holds the
+    // slides and texts of the old one – it is left as it is
+    if let Some(file) = source.file()
+        && !same_file(&manifest, file)
+    {
+        return Err(AppError::new(
+            AppErrorCode::TargetExists,
+            "The video file changed since this folder was made",
+            Some(file),
+        ));
+    }
     manifest.app = env.app_version.clone();
     manifest.tools = env.tool_versions.clone();
     let _ = std::fs::remove_dir_all(dir.join(TMP));

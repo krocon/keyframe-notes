@@ -145,10 +145,19 @@ pub struct PickedFile {
     pub suggested_name: String,
 }
 
+/// What a dialog gave. Keep in sync with `Picked` in `src/app/core/jobs/jobs.models.ts`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Picked {
+    pub files: Vec<PickedFile>,
+    /// Chosen, but not taken: no video file, or more than the list holds.
+    pub skipped: usize,
+}
+
 /// Remembers the files of a dialog and describes them for the list. Files that cannot be a
-/// source (no video extension, no text as a name, not there) are left out.
-pub fn remember(picked: &PickedFiles, paths: &[PathBuf]) -> Vec<PickedFile> {
-    paths
+/// source (no video extension, no text as a name, not there) are left out – and counted.
+pub fn remember(picked: &PickedFiles, paths: &[PathBuf]) -> Picked {
+    let files: Vec<PickedFile> = paths
         .iter()
         .filter_map(|p| {
             let text = p.to_str()?;
@@ -162,7 +171,11 @@ pub fn remember(picked: &PickedFiles, paths: &[PathBuf]) -> Vec<PickedFile> {
                 }
             })
         })
-        .collect()
+        .collect();
+    Picked {
+        skipped: paths.len() - files.len(),
+        files,
+    }
 }
 
 #[cfg(test)]
@@ -216,7 +229,7 @@ mod tests {
         let other = d.path().join("anderes.mp4");
         std::fs::write(&other, b"x").unwrap();
         let picked = PickedFiles::default();
-        let files = remember(
+        let Picked { files, skipped } = remember(
             &picked,
             &[
                 video.clone(),
@@ -225,6 +238,7 @@ mod tests {
             ],
         );
         assert_eq!(files.len(), 1, "only the video that is there");
+        assert_eq!(skipped, 2, "and the window is told how many were left out");
         assert_eq!(files[0].path, video.to_str().unwrap());
         assert_eq!(files[0].title, "Mein Vortrag ü");
         assert_eq!(files[0].suggested_name, "mein-vortrag-ü");
@@ -286,7 +300,7 @@ mod tests {
         let dangling = d.path().join("leer.mp4");
         std::os::unix::fs::symlink(d.path().join("nichts"), &dangling).unwrap();
         let picked = PickedFiles::default();
-        assert_eq!(remember(&picked, &[link.clone(), dangling]).len(), 1);
+        assert_eq!(remember(&picked, &[link.clone(), dangling]).files.len(), 1);
         assert!(check(link.to_str().unwrap(), &|r| picked.contains(r)).is_ok());
     }
 }

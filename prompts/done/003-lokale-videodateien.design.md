@@ -59,10 +59,12 @@ darf ein Link sein (der Nutzer hat sie gewählt), muss aber auf eine normale Dat
 ### Aufrufe
 
 ```
-ffprobe  -v error -hide_banner -protocol_whitelist file -print_format json
+ffprobe  -v error -hide_banner -protocol_whitelist file -format_whitelist <Container> -print_format json
          -show_entries format=duration:stream=codec_type,width,height,avg_frame_rate:stream_disposition=attached_pic
          -i <abs Quelldatei>
-ffmpeg   … -protocol_whitelist file -i video.<ext> …        (alle Eingaben, auch bei Videos von yt-dlp)
+ffmpeg   … -protocol_whitelist file -format_whitelist <Container> -i video.<ext> …
+         <Container> = matroska,webm,mov,mp4,avi,mpeg,mpegts,asf,flv,ogg; für Slide-Bilder image2
+         (alle Eingaben, auch bei Videos von yt-dlp)
 ```
 
 Ausgabe von ffprobe: höchstens 1 MiB, JSON; genommen wird der erste Video-Stream, der kein Titelbild ist
@@ -102,4 +104,25 @@ Wie im Auftrag; die Fake-`ffprobe` ist ein Skript neben der Fake-`ffmpeg`.
       ffprobe: 1468,461 s, 1920 × 1080, 30,001 fps; Kopie als **Klon** (447 777 502 Bytes, sofort); 90 Slides wie
       beim Download; Sprechtext `missing`/`no_subtitles_local` (kein Whisper installiert); die Quelldatei ist
       unverändert (Größe und Änderungszeit). **Nicht gesehen:** der Dateidialog im echten Fenster.
-- [ ] Phasen 5–6
+- [x] Phasen 5–6: Doku, unabhängiges Review (unten) eingearbeitet, `pnpm check` grün, Debug-Build gebaut, im
+      Browser mit nachgestelltem Backend angesehen („Dateien hinzufügen…“, Dateizeilen, Einstellungen).
+
+## Externes Review (01.12.2026) – Befunde und was daraus wurde
+
+Ein Agent, der den Code nicht geschrieben hat, las die Änderung gegen `CLAUDE.md` §4 und probierte zwei Punkte mit
+dem echten ffmpeg/ffprobe 9.1 und `clonefile` aus. Kein kritischer Befund: Das Fenster kann Rust keine Datei lesen,
+prüfen oder kopieren lassen, die nicht gewählt wurde. Jeder behobene Punkt bekam zuerst einen roten Test.
+
+| # | Befund | Entscheidung | Test |
+|---|---|---|---|
+| 1 | Eine gesperrte Quelldatei (`uchg`, nur lesbar): Der Klon erbt Flags und Rechte, lässt sich nicht an seinen Platz schieben und nie wieder löschen | **behoben:** Die Kopie ist eine Datei von uns (`chflags 0`, `rw-r--r--`) | `platform::files::the_copy_of_a_locked_file_is_a_file_of_ours` |
+| 2 | Die Endung ist nur ein Name – ffmpeg wählt den Demuxer nach dem Inhalt: Ein `ffconcat`-Skript namens `talk.mp4` oder ein `video.m3u8` aus einem bearbeiteten Manifest liest andere lokale Dateien (`-protocol_whitelist file` verhindert das nicht) | **behoben:** jede Eingabe mit `-format_whitelist` (Container bzw. `image2`; am echten ffmpeg gemessen: Skript und Playlist → „Format not on whitelist“, webm/mp4/mov/avi/ts/mkv/flv laufen); `video.<ext>` gilt nur mit einer Containerendung | `ffmpeg::every_input_is_a_local_file_of_a_known_format`, `pipeline::…a_manifest_cannot_name_a_script_as_the_video` |
+| 3 | Fortsetzen nur nach dem Pfad: Wird die Datei unter demselben Namen neu exportiert, gilt der alte Ordner als fertig | **behoben:** `probe` merkt Größe und Änderungszeit; weicht die Datei ab, endet die Zeile mit `target_exists` („The video file changed …“), der alte Ordner bleibt unberührt | `pipeline::a_video_file_that_changed_since_its_folder_was_made_is_not_passed_off_as_done` |
+| 4 | Zwischen Prüfung und Kopie wird der Pfad ein Ordner (würde als Ganzes geklont) oder eine Pipe (Öffnen hängt) | **behoben:** direkt vor dem Lesen noch einmal „normale Datei?“ | `platform::files::what_is_no_plain_file_is_not_copied` |
+| 5 | Eine verschwundene Datei meldet der Job als „URL ungültig“ | **behoben:** `not_found` mit dem Pfad | `jobs::a_job_of_files_needs_no_yt_dlp_and_only_picked_files_are_read` |
+| 6 | `ffprobe` neben ffmpeg: nicht auf „ausführbar“ geprüft; nicht gefunden, wenn ffmpeg ein Link ist | **behoben** | `ffprobe::ffprobe_is_expected_next_to_ffmpeg` |
+| 7 | Der Dialog verschluckt Dateien, die nicht genommen werden | **behoben:** `pick_video_files` zählt sie, die Statuszeile sagt es | `sources::only_what_the_dialog_handed_out_is_read`, `videos.store.spec` |
+| 8 | Das Fenster rechnete mit seiner eigenen Markierung „Datei“ statt mit dem, was Rust über die Quelle sagt | **behoben** (`check.kind`) | `videos.store.spec` |
+| 9 | „Keine Untertitel“ auch bei einer Datei ohne Tonspur | **behoben:** `no_audio`, Whisper wird nicht gestartet | `pipeline::a_video_file_without_sound_says_so…` |
+| – | Der absolute Pfad der Quelle (mit Benutzernamen) steht im Manifest des Ordners | **so entschieden** (E3); steht jetzt im README | – |
+| – | Kopierfehler nannten immer die Quelldatei | **behoben:** die Meldung des Systems, ohne Pfad | – |

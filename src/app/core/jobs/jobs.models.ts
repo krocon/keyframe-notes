@@ -79,6 +79,13 @@ export type TargetReason =
 /** Rust `target::TargetState`. */
 export type TargetState = 'new' | 'resume' | 'foreign';
 
+/** Rust `sources::Picked` – what the file dialog gave. */
+export interface Picked {
+  readonly files: readonly PickedFile[];
+  /** Chosen, but not taken: no video file, or more than the list holds. */
+  readonly skipped: number;
+}
+
 /** Rust `target::RowCheck`. */
 export interface RowCheck {
   readonly id: string;

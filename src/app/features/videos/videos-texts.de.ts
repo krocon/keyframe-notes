@@ -32,6 +32,7 @@ export const VIDEOS_TEXTS_DE: Translation<VideosTexts> = {
   filesAdded: (taken: number, skipped: number) =>
     `${taken} ${taken === 1 ? 'Datei' : 'Dateien'} hinzugefügt` +
     (skipped ? `, ${skipped} schon in der Liste` : ''),
+  filesSkipped: (n: number) => `${n} nicht übernommen (keine Videodatei oder zu viele auf einmal)`,
   pasteNothing: 'In der Zwischenablage steht keine Web-Adresse.',
   pasteRefused: 'Die Zwischenablage konnte nicht gelesen werden.',
   needTarget: 'Bitte zuerst einen Zielordner wählen.',

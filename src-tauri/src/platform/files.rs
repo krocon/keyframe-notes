@@ -33,6 +33,30 @@ pub fn clone_file(_from: &Path, _to: &Path) -> io::Result<()> {
     ))
 }
 
+/// A clone carries the flags and the mode of its source: a file the user locked (read-only,
+/// "Locked" in the Finder) would give a copy that can neither be moved into place nor ever
+/// be removed with its folder. The copy is a file of ours: unlocked, `rw-r--r--`.
+fn make_ours(file: &Path) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(file.as_os_str().as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a NUL byte"))?;
+        // SAFETY: a valid NUL-terminated string for the duration of the call
+        if unsafe { libc::chflags(c.as_ptr(), 0) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644))?;
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
+}
+
 /// How a file got to its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Copied {
@@ -55,7 +79,16 @@ pub fn copy_new(
             "the target exists",
         ));
     }
+    // looked at again right before it is read: a folder would be cloned as a whole, a pipe
+    // would never finish opening
+    if !std::fs::metadata(from)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the source is no plain file",
+        ));
+    }
     if clone_file(from, to).is_ok() {
+        make_ours(to)?;
         return Ok((Copied::Clone, std::fs::metadata(to)?.len()));
     }
     copy_pieces(from, to, on_progress, keep_going).map(|n| (Copied::Copy, n))
@@ -140,6 +173,50 @@ mod tests {
             .kind(),
             io::ErrorKind::NotFound
         );
+    }
+
+    /// A source the user locked (read-only, or "Locked" in the Finder): a clone carries that
+    /// over – and then the copy could neither be moved into place nor ever be removed.
+    #[cfg(unix)]
+    #[test]
+    fn the_copy_of_a_locked_file_is_a_file_of_ours() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempdir().unwrap();
+        let from = d.path().join("gesperrt.mp4");
+        std::fs::write(&from, b"video").unwrap();
+        std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o444)).unwrap();
+        #[cfg(target_os = "macos")]
+        set_flags(&from, libc::UF_IMMUTABLE);
+        let to = d.path().join("ziel.mp4");
+        let copied = copy_new(&from, &to, &mut |_, _| {}, &|| true);
+        // the test folder must be removable whatever happens next
+        #[cfg(target_os = "macos")]
+        set_flags(&from, 0);
+        copied.unwrap();
+        let mode = std::fs::metadata(&to).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644);
+        std::fs::rename(&to, d.path().join("video.mp4")).unwrap();
+        std::fs::remove_file(d.path().join("video.mp4")).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_flags(path: &Path, flags: u32) {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a valid NUL-terminated path
+        assert_eq!(unsafe { libc::chflags(c.as_ptr(), flags) }, 0);
+    }
+
+    #[test]
+    fn what_is_no_plain_file_is_not_copied() {
+        let d = tempdir().unwrap();
+        let folder = d.path().join("ordner.mp4");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("x"), b"x").unwrap();
+        let to = d.path().join("ziel.mp4");
+        let e = copy_new(&folder, &to, &mut |_, _| {}, &|| true).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+        assert!(!to.exists(), "a folder is never cloned as a video");
     }
 
     #[test]

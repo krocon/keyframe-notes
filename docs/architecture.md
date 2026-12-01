@@ -156,10 +156,12 @@ jede Fähigkeit ist ein eigener, schmaler Command in `commands.rs`.
 - Die Versionsprüfung läuft in einer eigenen Prozessgruppe mit Zeitlimit (yt-dlp 20 s, sonst 5 s); hängt sie, wird
   die ganze Gruppe beendet. Gelesen werden höchstens 4 KiB, übernommen nur `[0-9A-Za-z.+_-]{1,40}`.
 - Nichts davon wird geloggt.
-- Jede Eingabe von ffmpeg und ffprobe steht hinter `-protocol_whitelist file`: Ein Video – auch eines von der
-  Platte des Nutzers – kann aus dem Netz stammen, und eine Datei, die in Wahrheit eine Playlist ist, darf ffmpeg
-  nicht zu anderen Adressen schicken. Gemessen mit ffmpeg 9.1: Analyse, Einzelbild und Tonspur laufen damit
-  unverändert (Testvideo weiter 90 Slides); eine als `.mp4` getarnte HLS-Playlist öffnet ffmpeg ohnehin nicht.
+- Jede Eingabe von ffmpeg und ffprobe steht hinter `-protocol_whitelist file` und `-format_whitelist`
+  (`matroska,webm,mov,mp4,avi,mpeg,mpegts,asf,flv,ogg`, für Slide-Bilder `image2`): Ein Video – auch eines von der
+  Platte des Nutzers – kann aus dem Netz stammen. ffmpeg wählt den Demuxer nach dem Inhalt; ein `ffconcat`-Skript
+  oder eine Playlist mit dem Namen eines Videos würde sonst andere Dateien des Nutzers lesen (die Protokoll-Liste
+  allein verhindert das nicht – Review 003 #2). Gemessen mit ffmpeg 9.1: Skript und Playlist enden mit „Format not
+  on whitelist“; webm, mp4, mov, avi, ts, mkv und flv laufen, das Testvideo liefert weiter 90 Slides.
 - `ffprobe` wird neben dem gefundenen ffmpeg erwartet und nur für lokale Dateien gestartet; seine Ausgabe ist auf
   1 MiB begrenzt.
 - `whisper-cli` (optional) zählt nur, wenn `--version` mit `whisper.cpp version:` antwortet. Es bekommt jeden Wert

@@ -68,7 +68,10 @@ export class VideosStore {
     if (!report || report.ffmpeg.state !== 'ok') {
       return false;
     }
-    return report.ytDlp.state === 'ok' || startable(this._rows()).every((r) => r.file);
+    // what Rust said the source is counts – not how the row came into the list
+    return (
+      report.ytDlp.state === 'ok' || startable(this._rows()).every((r) => r.check?.kind === 'file')
+    );
   });
   readonly canStart = computed(
     () =>
@@ -222,8 +225,8 @@ export class VideosStore {
       return;
     }
     try {
-      const picked = await this.jobs.pickVideoFiles();
-      if (picked.length === 0) {
+      const { files: picked, skipped } = await this.jobs.pickVideoFiles();
+      if (picked.length === 0 && skipped === 0) {
         return;
       }
       const known = new Set(
@@ -242,7 +245,8 @@ export class VideosStore {
         ]);
         void this.check();
       }
-      this._message.set(VIDEOS_TEXTS.filesAdded(fresh.length, picked.length - fresh.length));
+      const added = VIDEOS_TEXTS.filesAdded(fresh.length, picked.length - fresh.length);
+      this._message.set(skipped ? `${added} · ${VIDEOS_TEXTS.filesSkipped(skipped)}` : added);
     } catch (err) {
       this._message.set(errorText(toAppError(err)));
     }

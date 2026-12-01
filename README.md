@@ -36,7 +36,8 @@ Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind 
 
 ```
 TARGET/<targetname>/
-  keyframe-notes.json     Manifest: Quelle (URL oder Datei), Titel, Dauer, Stufen mit Zustand, Werkzeugversionen
+  keyframe-notes.json     Manifest: Quelle (URL – oder der Pfad der Videodatei, mit Benutzername; vor dem
+                          Weitergeben des Ordners ansehen), Titel, Dauer, Stufen mit Zustand, Werkzeugversionen
   video.<ext>             das Video
   subtitles.<spur>.vtt    die Untertitel, wie YouTube sie liefert
   transcript.json / .md   Sprechtext in Segmenten (bei Whisper mit der Zeit jedes Worts) / in Absätzen

@@ -32,6 +32,7 @@ const EN = {
   filesAdded: (taken: number, skipped: number) =>
     `${taken} ${taken === 1 ? 'file' : 'files'} added` +
     (skipped ? `, ${skipped} already in the list` : ''),
+  filesSkipped: (n: number) => `${n} not taken (no video file, or too many at once)`,
   pasteNothing: 'The clipboard holds no web address.',
   pasteRefused: 'The clipboard could not be read.',
   needTarget: 'Choose a target folder first.',

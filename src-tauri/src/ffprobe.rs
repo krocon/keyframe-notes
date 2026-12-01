@@ -10,15 +10,19 @@ use std::path::{Path, PathBuf};
 
 pub const MAX_OUTPUT: usize = 1024 * 1024;
 
-/// `ffprobe` in the folder of `ffmpeg` (Windows: `ffprobe.exe`), when it is a file there.
+/// `ffprobe` in the folder of `ffmpeg` (Windows: `ffprobe.exe`), when it is a program there –
+/// or, when ffmpeg is a link, in the folder it really lies in.
 pub fn program_next_to(ffmpeg: &Path) -> Option<PathBuf> {
     let name = if cfg!(windows) {
         "ffprobe.exe"
     } else {
         "ffprobe"
     };
-    let candidate = ffmpeg.parent()?.join(name);
-    (candidate.is_absolute() && candidate.is_file()).then_some(candidate)
+    let next_to = |program: &Path| {
+        let candidate = program.parent()?.join(name);
+        (candidate.is_absolute() && crate::tools::is_program(&candidate)).then_some(candidate)
+    };
+    next_to(ffmpeg).or_else(|| next_to(&ffmpeg.canonicalize().ok()?))
 }
 
 /// The arguments for one file. `None` when the path is not absolute (it could be read as an
@@ -33,6 +37,8 @@ pub fn args(file: &Path) -> Option<Vec<String>> {
         "-hide_banner",
         "-protocol_whitelist",
         "file",
+        "-format_whitelist",
+        crate::ffmpeg::VIDEO_FORMATS,
         "-print_format",
         "json",
         "-show_entries",
@@ -168,6 +174,10 @@ mod tests {
         let at = a.iter().position(|x| x == "-protocol_whitelist").unwrap();
         assert_eq!(a[at + 1], "file");
         assert!(at < a.len() - 2);
+        // … and only as a video container, never as a script or a playlist
+        let at = a.iter().position(|x| x == "-format_whitelist").unwrap();
+        assert_eq!(a[at + 1], crate::ffmpeg::VIDEO_FORMATS);
+        assert!(at < a.len() - 2);
         assert!(args(Path::new("video.mp4")).is_none());
         assert!(args(Path::new("-i")).is_none());
         assert!(args(Path::new("http://a.example/x.mp4")).is_none());
@@ -235,8 +245,27 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let ffmpeg = d.path().join("ffmpeg");
         assert_eq!(program_next_to(&ffmpeg), None);
+        // a file with that name that cannot be run is not a program
         std::fs::write(d.path().join("ffprobe"), "x").unwrap();
+        assert_eq!(program_next_to(&ffmpeg), None);
+        use std::os::unix::fs::PermissionsExt;
+        let run = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(d.path().join("ffprobe"), run.clone()).unwrap();
         assert_eq!(program_next_to(&ffmpeg), Some(d.path().join("ffprobe")));
+        // ffmpeg is a link into the folder of its delivery (Homebrew): ffprobe is there
+        let cellar = d.path().join("cellar");
+        std::fs::create_dir(&cellar).unwrap();
+        for name in ["ffmpeg", "ffprobe"] {
+            std::fs::write(cellar.join(name), "x").unwrap();
+            std::fs::set_permissions(cellar.join(name), run.clone()).unwrap();
+        }
+        let bin = d.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::os::unix::fs::symlink(cellar.join("ffmpeg"), bin.join("ffmpeg")).unwrap();
+        assert_eq!(
+            program_next_to(&bin.join("ffmpeg")),
+            Some(cellar.canonicalize().unwrap().join("ffprobe"))
+        );
         assert_eq!(program_next_to(Path::new("ffmpeg")), None);
     }
 }

@@ -2,6 +2,7 @@ import { JobsApi } from '../app/core/jobs/jobs-api';
 import {
   JobEvent,
   JobSpec,
+  Picked,
   PickedFile,
   RowCheck,
   RowInput,
@@ -38,6 +39,8 @@ export class FakeJobsApi extends JobsApi {
   lines: UrlLines = { urls: [], skipped: 0 };
   /** What the file dialog "returns". */
   picked: PickedFile[] = [];
+  /** Files of the dialog that Rust did not take. */
+  pickedSkipped = 0;
   startError: unknown = null;
 
   checkRows(targetDir: string, rows: readonly RowInput[]): Promise<RowCheck[]> {
@@ -54,11 +57,11 @@ export class FakeJobsApi extends JobsApi {
     return this.lines;
   }
 
-  async pickVideoFiles(): Promise<PickedFile[]> {
+  async pickVideoFiles(): Promise<Picked> {
     if (this.startError) {
       throw this.startError;
     }
-    return this.picked;
+    return { files: this.picked, skipped: this.pickedSkipped };
   }
 
   async start(spec: JobSpec, onEvent: (e: JobEvent) => void): Promise<number> {

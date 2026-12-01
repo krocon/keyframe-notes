@@ -10,21 +10,42 @@ fn base() -> Vec<String> {
         .to_vec()
 }
 
-/// One input. It is read as a local file and nothing else: a video (also one the user picked
-/// from the disk) may come from the network, and a file that is really a playlist must not
-/// send ffmpeg to other addresses.
-fn input(file: &str) -> [String; 4] {
-    ["-protocol_whitelist", "file", "-i", file].map(String::from)
+/// The demuxers a video may be read with – the containers of [`crate::sources::VIDEO_EXTENSIONS`].
+/// ffmpeg chooses the demuxer by the content of a file, not by its name: without this list a
+/// script (`ffconcat`) or a playlist named `video.mp4` would be followed to other files.
+pub const VIDEO_FORMATS: &str = "matroska,webm,mov,mp4,avi,mpeg,mpegts,asf,flv,ogg";
+/// The demuxer of a slide picture.
+pub const PICTURE_FORMATS: &str = "image2";
+
+fn restricted(formats: &str, file: &str) -> [String; 6] {
+    [
+        "-protocol_whitelist",
+        "file",
+        "-format_whitelist",
+        formats,
+        "-i",
+        file,
+    ]
+    .map(String::from)
 }
 
-/// The video's file extension is one yt-dlp may give a video (`webm`, `mp4`, `mkv` …).
+/// One video input. It is read as a local file in a container format and nothing else: a
+/// video (also one the user picked from the disk) may come from the network, and a file that
+/// is really a playlist or a script must not send ffmpeg to other addresses or files.
+fn input(file: &str) -> [String; 6] {
+    restricted(VIDEO_FORMATS, file)
+}
+
+/// One picture of ours as input.
+fn picture_input(file: &str) -> [String; 6] {
+    restricted(PICTURE_FORMATS, file)
+}
+
+/// `video.<ext>` with the extension of a video container (`webm`, `mp4`, `mkv` …) – never a
+/// name ffmpeg would take for a playlist or a script, whatever a manifest says.
 pub fn valid_video_file(name: &str) -> bool {
-    name.strip_prefix("video.").is_some_and(|ext| {
-        (1..=8).contains(&ext.len())
-            && ext
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-    })
+    name.strip_prefix("video.")
+        .is_some_and(|ext| crate::sources::VIDEO_EXTENSIONS.contains(&ext))
 }
 
 /// Small grey frames as raw bytes on stdout: [`SAMPLE_FPS`] per second, each
@@ -97,7 +118,7 @@ pub fn frame_args(video: &str, seconds: f64, out: &str) -> Vec<String> {
 /// A picture scaled down for an AI request: at most `long_edge` pixels wide or high.
 pub fn scaled_args(picture: &str, long_edge: u32, out: &str) -> Vec<String> {
     let mut a = base();
-    a.extend(input(picture));
+    a.extend(picture_input(picture));
     a.push("-vf".into());
     a.push(format!(
         "scale=w='min({long_edge},iw)':h='min({long_edge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
@@ -135,6 +156,8 @@ mod tests {
                 "-y",
                 "-protocol_whitelist",
                 "file",
+                "-format_whitelist",
+                VIDEO_FORMATS,
                 "-i",
                 "video.webm",
                 "-an",
@@ -148,6 +171,25 @@ mod tests {
         );
     }
 
+    /// ffmpeg chooses how to read a file by its content, not by its name: every input says
+    /// which formats it may be – a video container, or a picture. A script or playlist with
+    /// the name of a video is refused ("Format not on whitelist", measured with ffmpeg 9.1).
+    #[test]
+    fn every_input_is_a_local_file_of_a_known_format() {
+        let video = |a: &[String]| {
+            let i = a.iter().position(|x| x == "-i").unwrap();
+            a[i - 4..i].join(" ")
+        };
+        let containers = "-protocol_whitelist file -format_whitelist matroska,webm,mov,mp4,avi,mpeg,mpegts,asf,flv,ogg";
+        assert_eq!(video(&analysis_args("video.webm")), containers);
+        assert_eq!(video(&frame_args("video.mp4", 1.0, "o.jpg")), containers);
+        assert_eq!(video(&audio_args("video.mkv", "o.wav")), containers);
+        assert_eq!(
+            video(&scaled_args("slides/0001_00-00-42.jpg", 480, "o.jpg")),
+            "-protocol_whitelist file -format_whitelist image2"
+        );
+    }
+
     #[test]
     fn the_sound_for_a_speech_recogniser() {
         assert_eq!(
@@ -155,6 +197,8 @@ mod tests {
             [
                 "-protocol_whitelist",
                 "file",
+                "-format_whitelist",
+                VIDEO_FORMATS,
                 "-i",
                 "video.webm",
                 "-vn",
@@ -189,6 +233,8 @@ mod tests {
                 "42.500",
                 "-protocol_whitelist",
                 "file",
+                "-format_whitelist",
+                VIDEO_FORMATS,
                 "-i",
                 "video.mp4",
                 "-frames:v",
@@ -206,15 +252,17 @@ mod tests {
         assert_eq!(frame_args("video.mp4", -3.0, "o")[6], "0.000");
         let s = scaled_args("slides/0001_00-00-42.jpg", 1568, ".tmp/ai-01.jpg");
         assert_eq!(
-            s[5..9],
+            s[5..11],
             [
                 "-protocol_whitelist",
                 "file",
+                "-format_whitelist",
+                PICTURE_FORMATS,
                 "-i",
                 "slides/0001_00-00-42.jpg"
             ]
         );
-        assert!(s[10].contains("min(1568,iw)"));
+        assert!(s[12].contains("min(1568,iw)"));
         assert_eq!(s.last().unwrap(), ".tmp/ai-01.jpg");
     }
 
@@ -222,6 +270,16 @@ mod tests {
     fn only_a_plain_video_name_is_ours() {
         for ok in ["video.webm", "video.mp4", "video.mkv", "video.3gp"] {
             assert!(valid_video_file(ok), "{ok}");
+        }
+        // a name ffmpeg would read as a playlist or a script – also when a manifest says so
+        for script in [
+            "video.m3u8",
+            "video.ffconcat",
+            "video.sdp",
+            "video.mpd",
+            "video.txt",
+        ] {
+            assert!(!valid_video_file(script), "{script}");
         }
         for bad in [
             "video",

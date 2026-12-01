@@ -330,6 +330,14 @@ describe('VideosStore', () => {
     jobs.picked = [];
     await store.addFiles();
     expect(store.rows()).toHaveLength(4);
+    expect(store.message()).toBe('1 file added, 1 already in the list');
+    // what Rust did not take is said, not swallowed
+    jobs.pickedSkipped = 2;
+    await store.addFiles();
+    expect(store.message()).toBe(
+      '0 files added · 2 not taken (no video file, or too many at once)',
+    );
+    jobs.pickedSkipped = 0;
     // names are only asked for where there is a URL
     store.setName(id, '');
     store.setName(file, '');

@@ -134,8 +134,11 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
   Pfade für die Sitzung (`sources::PickedFiles`); ein Text gilt nur als Datei, wenn er **genau** ein gemerkter Pfad
   ist – sonst ist er eine (ungültige) URL und wird nie angefasst. Im Manifest steht die Datei als `file://`-Adresse;
   gelesen wird immer der Pfad aus der Zeile, nie der aus einem Manifest. Die Quelldatei wird nur gelesen.
-- **ffmpeg und ffprobe lesen nur lokale Dateien:** jede Eingabe bekommt `-protocol_whitelist file` (`ffmpeg::input`),
-  angenommen werden nur Endungen echter Videocontainer (`sources::VIDEO_EXTENSIONS`).
+- **ffmpeg und ffprobe lesen nur lokale Dateien in bekannten Formaten:** jede Eingabe bekommt
+  `-protocol_whitelist file` **und** `-format_whitelist` (`ffmpeg::input`/`picture_input`: Videocontainer bzw.
+  `image2`). ffmpeg wählt den Demuxer nach dem Inhalt, nicht nach dem Namen – ohne die Liste folgte es einem Skript
+  oder einer Playlist, die `video.mp4` heißt. `video.<ext>` gilt nur mit einer Containerendung
+  (`sources::VIDEO_EXTENSIONS`), auch wenn ein Manifest etwas anderes sagt.
 - **Neue Pfade zu Dateien des Nutzers setzt nur ein Dateidialog in Rust** (seit 002: `whisper.modelPath` über
   `pick_whisper_model`). `save_settings` übernimmt solche Felder nicht aus dem Fenster
   (`settings::save_from_window`).

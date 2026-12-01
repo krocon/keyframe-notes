@@ -439,15 +439,17 @@ fn a_run_writes_every_artefact() {
     );
     assert!(ff[0].contains("-i video.webm") && ff[0].ends_with("pipe:1"));
     // the first page stands from 0 s to 2.5 s: its picture is the frame before the last one
-    assert!(
-        ff[1].contains("-ss 2.000 -protocol_whitelist file -i video.webm"),
-        "{}",
-        ff[1]
+    let video = format!(
+        "-protocol_whitelist file -format_whitelist {} -i video.webm",
+        ffmpeg::VIDEO_FORMATS
     );
-    assert!(ff[2].contains("-ss 5.000 -protocol_whitelist file -i video.webm"));
+    assert!(ff[1].contains(&format!("-ss 2.000 {video}")), "{}", ff[1]);
+    assert!(ff[2].contains(&format!("-ss 5.000 {video}")));
     assert!(
-        ff.iter()
-            .all(|c| c.matches("-protocol_whitelist file -i ").count() == 1),
+        ff.iter().all(|c| c.matches(" -i ").count() == 1
+            && c.matches("-protocol_whitelist file -format_whitelist ")
+                .count()
+                == 1),
         "every input is read as a local file and nothing else"
     );
 }
@@ -1219,6 +1221,89 @@ fn a_video_file_without_a_recogniser_has_no_transcript_and_a_file_that_is_no_vid
     );
     let (r, _) = run_source(&f, &env, "aus dem netz", &url_source());
     assert_eq!(r.unwrap(), None);
+}
+
+#[test]
+fn a_video_file_that_changed_since_its_folder_was_made_is_not_passed_off_as_done() {
+    let f = Fixture::new();
+    let source = f.local_video("vortrag.mp4");
+    let (r, _) = run_source(&f, &f.env(None), "v", &source);
+    assert_eq!(r.unwrap(), None);
+    let probe = f.manifest("v").stage(StageId::Probe).clone();
+    assert_eq!(probe.extra["size"], 17);
+    assert!(probe.extra["modified"].as_u64().unwrap() > 1_700_000_000);
+    // exported again under the same name: other content, another time
+    std::fs::write(source.file().unwrap(), b"a new cut of the same talk").unwrap();
+    let before = std::fs::read_to_string(f.dir("v").join("keyframe-notes.json")).unwrap();
+    let (r, _) = run_source(&f, &f.env(None), "v", &source);
+    let e = r.unwrap_err();
+    assert_eq!(e.code, AppErrorCode::TargetExists);
+    assert_eq!(
+        e.message,
+        "The video file changed since this folder was made"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.dir("v").join("keyframe-notes.json")).unwrap(),
+        before,
+        "the folder of the old video is left as it is"
+    );
+    assert_eq!(
+        std::fs::read(f.dir("v").join("video.mp4")).unwrap(),
+        b"local video bytes"
+    );
+    // under another target name the new file is a new video
+    let (r, _) = run_source(&f, &f.env(None), "v2", &source);
+    assert_eq!(r.unwrap(), None);
+}
+
+#[test]
+fn a_video_file_without_sound_says_so_and_a_manifest_cannot_name_a_script_as_the_video() {
+    let f = Fixture::new();
+    std::fs::write(
+        f.bin.join("ffprobe.json"),
+        r#"{"streams":[{"codec_type":"video","width":640,"height":360,"avg_frame_rate":"25/1"}],"format":{"duration":"9"}}"#,
+    )
+    .unwrap();
+    let env = whisper_env(&f, None);
+    let (r, _) = run_source(&f, &env, "v", &f.local_video("stumm.mp4"));
+    assert_eq!(r.unwrap(), None);
+    let t = f.manifest("v").stage(StageId::Transcript).clone();
+    assert_eq!(
+        (t.state, t.reason.as_deref()),
+        (StageState::Missing, Some("no_audio"))
+    );
+    assert!(
+        f.calls("whisper-calls.log").is_empty(),
+        "nothing to listen to"
+    );
+
+    // somebody edits the manifest of a shared folder: the "video" is a playlist next to it
+    let g = Fixture::new();
+    let (r, _) = g.run(&g.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let dir = g.dir("v");
+    std::fs::write(
+        dir.join("video.m3u8"),
+        "#EXTM3U\n/Users/somebody/private.mp4\n",
+    )
+    .unwrap();
+    let file = dir.join("keyframe-notes.json");
+    let edited = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace("\"video.webm\"", "\"video.m3u8\"");
+    std::fs::write(&file, edited).unwrap();
+    let mut other = g.env(None);
+    other.slides.max = 7; // other parameters: the slides would be made again
+    let calls = g.calls("ff-calls.log").len();
+    let (r, _) = g.run(&other, "v");
+    assert_eq!(r.unwrap(), None);
+    assert!(
+        g.calls("ff-calls.log")[calls..]
+            .iter()
+            .all(|c| !c.contains("m3u8")),
+        "ffmpeg never reads it"
+    );
+    assert_eq!(g.manifest("v").video.file.as_deref(), Some("video.webm"));
 }
 
 #[test]
