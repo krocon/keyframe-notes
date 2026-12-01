@@ -1,7 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { AppError, errorText, toAppError } from '../../core/error/app-error';
 import { JobsApi } from '../../core/jobs/jobs-api';
-import { DropInput, JobEvent, StageId, StageState } from '../../core/jobs/jobs.models';
+import { DropInput, JobEvent, MAX_ROWS, StageId, StageState } from '../../core/jobs/jobs.models';
 import { ClipboardApi } from '../../core/os/clipboard';
 import { ResultsApi } from '../../core/results/results-api';
 import { SettingsApi } from '../../core/settings/settings-api';
@@ -218,6 +218,14 @@ export class VideosStore {
     }
   }
 
+  /**
+   * Rows that still fit: Rust checks at most `MAX_ROWS` at once, and a list beyond that is
+   * not checked at all – nothing in it could start.
+   */
+  private room(): number {
+    return MAX_ROWS - this._rows().filter((r) => !isBlank(r)).length;
+  }
+
   /** "Paste from the clipboard": every line with a URL becomes a row. */
   async paste(): Promise<void> {
     if (this.processing()) {
@@ -238,12 +246,17 @@ export class VideosStore {
         this._message.set(VIDEOS_TEXTS.pasteNothing);
         return;
       }
+      const taken = fresh.slice(0, Math.max(0, this.room()));
+      if (taken.length === 0) {
+        this._message.set(VIDEOS_TEXTS.listFull(MAX_ROWS));
+        return;
+      }
       this._rows.update((rows) => [
         ...rows.filter((r) => !isBlank(r)),
-        ...fresh.map((u) => this.blank(u)),
+        ...taken.map((u) => this.blank(u)),
       ]);
       this._message.set(
-        VIDEOS_TEXTS.pasted(fresh.length, lines.skipped + lines.urls.length - fresh.length),
+        VIDEOS_TEXTS.pasted(taken.length, lines.skipped + lines.urls.length - taken.length),
       );
       void this.check();
     } catch (err) {
@@ -278,13 +291,18 @@ export class VideosStore {
         this._message.set(links.length > 0 ? VIDEOS_TEXTS.dropKnown(links.length) : nothing);
         return;
       }
-      const rows = fresh.map((l) => ({
+      const taken = fresh.slice(0, Math.max(0, this.room()));
+      if (taken.length === 0) {
+        this._message.set(VIDEOS_TEXTS.listFull(MAX_ROWS));
+        return;
+      }
+      const rows = taken.map((l) => ({
         ...newRow(`r${this.nextId++}`, l.url, l.suggestedName),
         title: l.title === '' ? null : l.title,
       }));
       this._rows.update((old) => [...old.filter((r) => !isBlank(r)), ...rows]);
       this._selectedId.set(rows[0].id);
-      const added = VIDEOS_TEXTS.dropped(fresh.length, skipped + links.length - fresh.length);
+      const added = VIDEOS_TEXTS.dropped(taken.length, skipped + links.length - taken.length);
       const unnamed = rows.filter((r) => r.targetName === '').length;
       this._message.set(unnamed ? `${added} · ${VIDEOS_TEXTS.dropNoNames(unnamed)}` : added);
       void this.check();

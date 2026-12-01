@@ -13,6 +13,7 @@ import { FakeJobsApi } from '../../../testing/fake-jobs-api';
 import { FakeResultsApi } from '../../../testing/fake-results-api';
 import { FakeSettingsApi } from '../../../testing/fake-settings-api';
 import { FakeToolsApi, MISSING, report } from '../../../testing/fake-tools-api';
+import { MAX_ROWS } from '../../core/jobs/jobs.models';
 import { rowStatus } from './videos-logic';
 import { VideosStore } from './videos.store';
 
@@ -192,6 +193,30 @@ describe('VideosStore', () => {
     expect(store.rows().map((r) => r.targetName)).toEqual(['erster-vortrag', '', 'dritter']);
     expect(store.message()).toBe('1 link added, 1 skipped');
     expect(store.selectedId()).toBe(store.rows()[2].id);
+  });
+
+  it('never lets the list grow beyond what Rust checks at once (review 007 #1)', async () => {
+    const link = (i: number) => ({ url: `https://e.example/${i}`, title: '', suggestedName: '' });
+    // 195 rows are there; a drop of 20 links and a paste of 20 URLs find room for five
+    jobs.lines = {
+      urls: Array.from({ length: 195 }, (_, i) => `https://p.example/${i}`),
+      skipped: 0,
+    };
+    await store.paste();
+    expect(store.rows()).toHaveLength(195);
+    jobs.dropped = { links: Array.from({ length: 20 }, (_, i) => link(i)), skipped: 1 };
+    await store.dropLinks({ uriList: 'x', plain: '', named: [] });
+    expect(store.rows()).toHaveLength(MAX_ROWS);
+    expect(store.rows()[199].url).toBe('https://e.example/4');
+    expect(store.message()).toContain('5 links added, 16 skipped');
+    // full: nothing more comes in, by drop or by paste
+    await store.dropLinks({ uriList: 'x', plain: '', named: [] });
+    expect(store.rows()).toHaveLength(MAX_ROWS);
+    expect(store.message()).toBe('The list is full (200 rows).');
+    jobs.lines = { urls: ['https://q.example/1'], skipped: 0 };
+    await store.paste();
+    expect(store.rows()).toHaveLength(MAX_ROWS);
+    expect(store.message()).toBe('The list is full (200 rows).');
   });
 
   it('says what a drop without a link was', async () => {

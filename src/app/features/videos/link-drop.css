@@ -31,4 +31,19 @@
     font-size: var(--font-size-lg);
     box-shadow: var(--shadow-popup);
   }
+
+  /* nothing is taken right now: no accent, no promise */
+  &.locked {
+    border-color: var(--color-muted);
+
+    &::before {
+      background: var(--color-muted);
+    }
+
+    & .text {
+      border: 1px solid var(--color-border);
+      background: var(--color-surface-raised);
+      color: var(--color-text);
+    }
+  }
 }

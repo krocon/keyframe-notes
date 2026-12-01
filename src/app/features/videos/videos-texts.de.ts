@@ -44,6 +44,8 @@ export const VIDEOS_TEXTS_DE: Translation<VideosTexts> = {
   dropKnown: (n: number) =>
     n === 1 ? 'Der Link steht schon in der Liste.' : 'Die Links stehen schon in der Liste.',
   dropNothing: 'Darin steckt keine Web-Adresse.',
+  dropLocked: 'Gerade wird nichts angenommen',
+  listFull: (max: number) => `Die Liste ist voll (${max} Zeilen).`,
   dropFiles: 'Videodateien kommen über „Dateien hinzufügen…“ in die Liste.',
   needTarget: 'Bitte zuerst einen Zielordner wählen.',
   needTools: 'ffmpeg fehlt – oder yt-dlp, das jede URL braucht. Siehe „Externe Werkzeuge“.',

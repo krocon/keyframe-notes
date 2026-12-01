@@ -117,7 +117,8 @@ abstract parseDroppedLinks(drop: DropInput): Promise<DroppedLinks>;
 
 **Gesperrt** ist das Fenster, solange `store.processing()` gilt oder ein `dialog[open]` im Dokument steht (es gibt
 genau eine Dialog-Komponente, `shared/dialog/modal.ts`). Dann: `dropEffect = 'none'`, kein Hinweis, kein Drop –
-`preventDefault` bleibt, damit auch dann nichts navigiert.
+`preventDefault` bleibt, damit auch dann nichts navigiert. *(Nach dem Review: der Hinweis sagt „Gerade wird nichts
+angenommen“, s. Befund 3.)*
 
 **Kein Hängenbleiben des Hinweises:** Zähler über `dragenter`/`dragleave`; zurück auf null bei `drop`, bei
 `dragend` und wenn das Fenster den Fokus verliert. `Esc` beendet einen Drag im System – im Fenster kommt dann
@@ -194,6 +195,8 @@ Neue Tokens nur, wenn die Akzentfarbe für Rahmen und Tönung nicht reicht (dann
       bei offenem Einstellungsdialog kein Hinweis, keine Zeile, nichts im Dialog.
 - [x] Phase 4, echtes Fenster: Die Debug-App (`pnpm tauri build --debug --bundles app`) lädt mit dem
       Navigations-Wächter wie zuvor (Werkzeuge gefunden, Zielordner da) – gesehen am 01.12.2026.
+      Der Build nach dem Review startet (Prozess und Fenster da), ein Bild davon gab es nicht mehr: der
+      Bildschirm war gesperrt.
       **Nicht geprüft:** ein echter Drag aus einem Browser auf dieses Fenster, Chrome und Firefox überhaupt, und ob
       ein nicht angenommener Drop navigieren würde (`TODO.md` §1). Aus einem Browser kann ich nicht ziehen.
 - [x] Phasen 5–6: Doku, `pnpm check`, unabhängiges Review (unten).
@@ -213,3 +216,30 @@ Neue Tokens nur, wenn die Akzentfarbe für Rahmen und Tönung nicht reicht (dann
   Web-Adresse“, was nicht stimmt.
 - **`parse_dropped` antwortet `None`**, wenn der Drop zu groß ist; der Command macht daraus `too_many`.
 - Gesperrt wird wie beim Einfügen bei `processing()` – ein laufendes „Namen vorschlagen“ sperrt nicht.
+- Nach dem Review: höchstens **20 Links je Drop** (`MAX_DROP_LINKS`), die Liste höchstens 200 Zeilen; der Hinweis
+  erscheint nur bei einem Drag, der ein Link sein kann, und sagt „Gerade wird nichts angenommen“, wenn gesperrt
+  ist (Text `dropLocked`; dazu `listFull`); die Grenzen des Fensters sind 32 Ki Zeichen je Text und 16 Ki Zeichen
+  für alle Paare.
+
+## Externes Review (01.12.2026) – Befunde und was daraus wurde
+
+Ein Agent, der den Code nicht geschrieben hat, las `363a0bc..ac4a41b` gegen `CLAUDE.md` §4, den Auftrag und diesen
+Entwurf, dazu die Quellen von Tauri 2.13.0 und wry 0.58.2. **Kein kritischer Befund:** Markup erreicht das Dokument
+nie, ein Drop nennt nie eine Datei, der Wächter hält den geprüften Tricks stand (Groß/Klein, Port, Benutzerteil,
+Punkt am Ende, `%2e`, Backslash). Im echten Fenster lief dabei nichts.
+
+| # | Befund | Entscheidung | Test |
+|---|---|---|---|
+| 1 | Ein Drop kann die Liste über 200 Zeilen füllen; `check_rows` lehnt dann jede Prüfung ab, nichts startet mehr, und die Seite bestimmt, wie viele Zeilen der Drag **eines** Links trägt | **behoben:** höchstens 20 Links je Drop (Rust), die Liste nimmt nur, was bis 200 noch passt – auch beim Einfügen; sonst „Die Liste ist voll“ | `urls::one_drop_cannot_fill_the_list` (rot gesehen), `videos.store.spec` |
+| 2 | Ein Titel, der mitten in einem Emoji gekürzt wird (oder ein halbes Zeichen im Text), lässt den ganzen Drop scheitern: Rusts JSON-Leser lehnt die Anfrage ab (vom Review gemessen) | **behoben:** halbe Zeichen werden U+FFFD, gekürzt wird nie in einem Zeichen | `drop-data.spec` |
+| 3 | `dropEffect = 'none'` wirkt auf macOS nicht: wry macht ohne eigenen Handler aus „nichts“ ein „kopieren“ (`drag_drop.rs`) – der Mauszeiger kann „jetzt nicht“ nicht zeigen | **behoben:** der Hinweis sagt es selbst („Gerade wird nichts angenommen“, ohne Akzentfarbe). Ziel 5 des Auftrags gilt damit über den Hinweis, nicht über den Zeiger | `link-drop.spec` |
+| 4 | Ein Element, das unter dem Zeiger neu gezeichnet wird (Fortschrittszelle), meldet sein Verlassen nie: der Zähler bleibt hängen, der Hinweis später auch | **behoben:** Ein Drag, von dem 700 ms nichts kam, ist weg (`HINT_TIMEOUT_MS`); der Zähler ist nur noch für das schnelle Verschwinden da | `link-drop.spec` |
+| 5 | „Drag von innen“ blieb gesetzt, wenn dessen Element verschwand; der nächste Drag von außen wäre dann nicht abgefangen worden | **behoben:** 1,5 s ohne Lebenszeichen, und er gilt als beendet (`INNER_TIMEOUT_MS`) | `link-drop.spec` |
+| 6 | Grenzen im Fenster in Zeichen, in Rust in Bytes: ein großer Text in CJK endete mit „zu viel“ statt mit „keine Web-Adresse“; `MAX_HREF` 4096 neben 2048 in Rust | **behoben:** 32 Ki + 32 Ki + 16 Ki Zeichen bleiben mit drei Bytes je Zeichen unter 256 KiB; `MAX_HREF` 2048 | `drop-data.spec` |
+| 7 | Ein Bild von einer Webseite bringt vermutlich Datei **und** Adresse mit und würde eine Zeile – Kriterium 4 sagt „ein Bild: keine Zeile“; beim Vorschaubild in einem Link will man die Zeile aber | **offen, erst messen:** was Safari, Chrome und Firefox bei Bild und Vorschaubild mitgeben (`TODO.md` §1). Bis dahin: Die Adresse zählt, wie in „Abweichungen“ beschrieben | – |
+| 8 | Der Text eines Ankers schlägt `title`; „12:34 LIVE“ auf einem Vorschaubild hat einen Buchstaben und gewönne gegen den echten Titel | **offen, erst messen** (wie 7) | – |
+| 9 | Wächter: `http(s)://tauri.localhost` ist auch auf macOS erlaubt; unlesbare Adressen lässt Tauri selbst durch (`unwrap_or(true)`); unter Windows prüft wry nur den Hauptrahmen | **so gelassen:** dieselbe Regel auf jedem System ist einfacher zu prüfen; die App hat keine iframes; die anderen beiden liegen in Tauri/wry | – |
+| 11 | Der Hinweis versprach auch bei Dateien und bloßem Text eine Zeile | **behoben:** nur bei `text/uri-list` oder `text/x-moz-url`; abgefangen wird weiter jeder Drag | `link-drop.spec`, `drop-data.spec` |
+
+Die Tests zu 2–6 und 11 entstanden vor der Korrektur, liefen aber erst danach (ohne die neuen Exporte übersetzen sie
+nicht); rot gesehen ist nur der zu 1.

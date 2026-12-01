@@ -99,6 +99,9 @@ export interface RowCheck {
   readonly ok: boolean;
 }
 
+/** Rust `urls::MAX_URLS` – the rows Rust checks at once; a longer list is not checked at all. */
+export const MAX_ROWS = 200;
+
 /** Rust `urls::UrlLines`. */
 export interface UrlLines {
   readonly urls: readonly string[];

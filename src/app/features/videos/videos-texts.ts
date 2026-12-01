@@ -43,6 +43,8 @@ const EN = {
   dropKnown: (n: number) =>
     n === 1 ? 'The link is in the list already.' : 'The links are in the list already.',
   dropNothing: 'What was dropped holds no web address.',
+  dropLocked: 'Nothing is taken right now',
+  listFull: (max: number) => `The list is full (${max} rows).`,
   dropFiles: 'Video files come in through "Add files…".',
   needTarget: 'Choose a target folder first.',
   needTools: 'ffmpeg is missing – or yt-dlp, which every URL needs. See "External tools".',

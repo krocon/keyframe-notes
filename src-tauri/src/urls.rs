@@ -86,6 +86,9 @@ fn take<'a>(lines: impl Iterator<Item = &'a str>) -> UrlLines {
 
 /// What a drop on the window may weigh, all parts together (design 007).
 pub const MAX_DROP_BYTES: usize = 256 * 1024;
+/// Links one drop becomes at most – more than anyone drags by hand, far less than the list
+/// holds: the page a link is dragged from decides how many lines the drag carries.
+pub const MAX_DROP_LINKS: usize = 20;
 /// Addresses with a title that the window may send along with one drop.
 pub const MAX_NAMED: usize = 50;
 /// A title taken from a drag, in characters.
@@ -157,7 +160,7 @@ pub fn parse_dropped(input: &DropInput) -> Option<DroppedLinks> {
             .lines()
             .filter(|l| !l.trim_start().starts_with('#')),
     );
-    let found = if list.urls.is_empty() {
+    let mut found = if list.urls.is_empty() {
         // a URL somebody marked and dragged as text. What the list refused was the same
         // thing under another type: it is counted once
         let plain = parse_lines(&input.plain);
@@ -172,6 +175,12 @@ pub fn parse_dropped(input: &DropInput) -> Option<DroppedLinks> {
     } else {
         list
     };
+    if found.urls.len() > MAX_DROP_LINKS {
+        found.skipped = found
+            .skipped
+            .saturating_add(found.urls.len() - MAX_DROP_LINKS);
+        found.urls.truncate(MAX_DROP_LINKS);
+    }
     let titles: Vec<(String, String, String)> = input
         .named
         .iter()
@@ -297,12 +306,25 @@ mod tests {
         );
         // a repeat and a line that is no URL; comments do not count
         assert_eq!(d.skipped, 2);
-        let many: String = (0..MAX_URLS + 3)
+    }
+
+    #[test]
+    fn one_drop_cannot_fill_the_list() {
+        // a page decides how many lines the drag of one link carries (review 007 #1)
+        let many: String = (0..MAX_DROP_LINKS + 3)
             .map(|i| format!("https://e.example/{i}\r\n"))
             .collect();
-        let d = parse_dropped(&drop_of(&many, "", &[])).unwrap();
-        assert_eq!(d.links.len(), MAX_URLS);
-        assert_eq!(d.skipped, 3);
+        for input in [drop_of(&many, "", &[]), drop_of("", &many, &[])] {
+            let d = parse_dropped(&input).unwrap();
+            assert_eq!(d.links.len(), MAX_DROP_LINKS);
+            assert_eq!(
+                d.links[MAX_DROP_LINKS - 1].url,
+                format!("https://e.example/{}", MAX_DROP_LINKS - 1)
+            );
+            assert_eq!(d.skipped, 3);
+        }
+        // the clipboard is a text the user chose: it keeps its limit
+        assert_eq!(parse_lines(&many).urls.len(), MAX_DROP_LINKS + 3);
     }
 
     #[test]

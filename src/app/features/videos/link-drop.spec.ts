@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JobsApi } from '../../core/jobs/jobs-api';
 import { ClipboardApi } from '../../core/os/clipboard';
 import { ResultsApi } from '../../core/results/results-api';
@@ -13,7 +13,7 @@ import { FakeJobsApi } from '../../../testing/fake-jobs-api';
 import { FakeResultsApi } from '../../../testing/fake-results-api';
 import { FakeSettingsApi } from '../../../testing/fake-settings-api';
 import { FakeToolsApi, report } from '../../../testing/fake-tools-api';
-import { LinkDrop } from './link-drop';
+import { HINT_TIMEOUT_MS, INNER_TIMEOUT_MS, LinkDrop } from './link-drop';
 import { VideosStore } from './videos.store';
 
 const URL = 'https://www.youtube.com/watch?v=abc';
@@ -92,6 +92,7 @@ describe('LinkDrop', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     field.remove();
     document.querySelectorAll('dialog').forEach((d) => d.remove());
   });
@@ -160,7 +161,7 @@ describe('LinkDrop', () => {
     expect(enter.event.defaultPrevented).toBe(true);
     expect(over.event.defaultPrevented).toBe(true);
     expect(over.effect()).toBe('none');
-    expect(await shown()).toBeNull();
+    expect((await shown())?.classList.contains('locked')).toBe(true);
     const drop = fire('drop', field);
     expect(drop.event.defaultPrevented).toBe(true);
     await tick();
@@ -177,14 +178,15 @@ describe('LinkDrop', () => {
     expect(over.event.defaultPrevented).toBe(true);
     expect(over.effect()).toBe('none');
     fire('dragenter', dialog);
-    expect(await shown()).toBeNull();
+    expect((await shown())?.classList.contains('locked')).toBe(true);
     fire('drop', dialog);
+    expect(await shown()).toBeNull();
     await tick();
     expect(jobs.drops).toEqual([]);
     // closed again: the window takes links
     dialog.remove();
     expect(fire('dragover', document.body).effect()).toBe('copy');
-    expect(await shown()).not.toBeNull();
+    expect((await shown())?.classList.contains('locked')).toBe(false);
   });
 
   it('leaves a drag alone that began inside the window', async () => {
@@ -214,14 +216,82 @@ describe('LinkDrop', () => {
     expect(await shown()).not.toBeNull();
     fire('dragend', document.body);
     expect(await shown()).toBeNull();
-    // a lock that comes while the drag hovers takes the hint away
+    // a lock that comes while the drag hovers changes what the hint says
     fire('dragover', document.body);
-    expect(await shown()).not.toBeNull();
+    expect((await shown())?.classList.contains('locked')).toBe(false);
     const dialog = document.createElement('dialog');
     dialog.setAttribute('open', '');
     document.body.append(dialog);
     fire('dragover', document.body);
+    expect((await shown())?.classList.contains('locked')).toBe(true);
+  });
+
+  it('promises a row only to a drag that may hold a link (review 007 #11)', async () => {
+    const files = fire('dragenter', document.body, {}, ['Files']);
+    const over = fire('dragover', document.body, {}, ['Files']);
+    // kept from the page all the same
+    expect([files.event.defaultPrevented, over.event.defaultPrevented]).toEqual([true, true]);
     expect(await shown()).toBeNull();
+    fire('dragleave', document.body, {}, ['Files']);
+    fire('dragenter', document.body, { 'text/plain': 'nur Text' });
+    fire('dragover', document.body, { 'text/plain': 'nur Text' });
+    expect(await shown()).toBeNull();
+    fire('dragleave', document.body, { 'text/plain': 'nur Text' });
+    fire('dragover', document.body, { 'text/plain': 'x', 'text/uri-list': 'https://a.example/' });
+    expect(await shown()).not.toBeNull();
+  });
+
+  it('says "not now" itself – the pointer of the system cannot (review 007 #3)', async () => {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('open', '');
+    document.body.append(dialog);
+    fire('dragenter', document.body);
+    fire('dragover', document.body);
+    const locked = await shown();
+    expect(locked?.classList.contains('locked')).toBe(true);
+    expect(locked?.textContent).toContain('Nothing is taken right now');
+    dialog.remove();
+    fire('dragover', document.body);
+    expect((await shown())?.classList.contains('locked')).toBe(false);
+    expect(hint()?.textContent).toContain('the link becomes a new row');
+  });
+
+  it('takes the hint away when the drag stopped telling (review 007 #4)', async () => {
+    // an element that is redrawn under the pointer never says that it was left
+    const cell = document.createElement('div');
+    document.body.append(cell);
+    fire('dragenter', document.body);
+    fire('dragenter', cell);
+    cell.remove();
+    fire('dragleave', cell);
+    fire('dragleave', document.body);
+    // the count is off by one – a drag that hovers keeps the hint …
+    fire('dragover', document.body);
+    expect(await shown()).not.toBeNull();
+    // … and one that went away without a word loses it
+    await new Promise((r) => setTimeout(r, HINT_TIMEOUT_MS + 80));
+    expect(await shown()).toBeNull();
+    // the next drag starts from zero: entered once, left once, gone
+    fire('dragenter', document.body);
+    expect(await shown()).not.toBeNull();
+    fire('dragleave', document.body);
+    expect(await shown()).toBeNull();
+  });
+
+  it('forgets a drag from inside that never ended (review 007 #5)', () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    fire('dragstart', field);
+    now += 200;
+    // it goes on: still left alone
+    expect(fire('dragover', field).event.defaultPrevented).toBe(false);
+    now += INNER_TIMEOUT_MS - 1;
+    expect(fire('dragover', field).event.defaultPrevented).toBe(false);
+    // its element went away, no `dragend` came, nothing was heard of it for a while:
+    // what comes now is a drag from outside
+    now += INNER_TIMEOUT_MS + 1;
+    expect(fire('dragover', field).event.defaultPrevented).toBe(true);
+    expect(fire('drop', field).event.defaultPrevented).toBe(true);
   });
 
   it('stops listening when it is gone', () => {

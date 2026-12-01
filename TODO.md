@@ -13,6 +13,9 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   und Firefox** je einen Titel-Link und die Adresse aus der Adresszeile aufs Fenster ziehen; dazu ein Vorschaubild,
   eine Datei aus dem Finder, markierten Text – und ein Drop bei offenem Einstellungsdialog. Erwartet: je Link eine
   Zeile (mit Namen, wenn der Browser den Titel mitgibt), sonst eine Meldung; das Fenster zeigt immer weiter die App.
+  Dabei zwei Fragen aus dem Review klären (Design 007, Befunde 7 und 8): Wird ein **Bild** von einer Webseite eine
+  Zeile (es bringt wohl Datei und Adresse mit) – und soll es das? Und welchen Titel bekommt ein **Vorschaubild**
+  (der Text des Links kann „12:34“ plus ein Abzeichen sein und gewönne gegen den echten Titel)?
   Gemessen ist bisher nur, was Safari mitgibt (`.work/drop/probe`, Design 007 M3); geprüft sind die Logik in Rust,
   das Fenster im Browser mit nachgestelltem Backend und dass die gebaute App mit dem Navigations-Wächter lädt.
 - **Anbieter `anthropic`** mit einem echten API-Schlüssel einmal laufen lassen (Bilder, Fallbacks). Getestet ist er

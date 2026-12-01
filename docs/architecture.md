@@ -162,16 +162,19 @@ findet es Worker und Engine neben sich (sie werden relativ zum Modul gesucht) �
 ### Drops und Navigation (Design 007)
 
 - **Alles in einem Drag ist Text einer fremden Webseite.** Das Fenster begrenzt ihn (`text/uri-list` und
-  `text/plain` je 64 KiB und nur ganze Zeilen, Markup über 128 KiB wird nicht gelesen, höchstens 50 Paare aus
-  Adresse und Titel) und reicht ihn an `parse_dropped_links`; Rust begrenzt noch einmal (zusammen 256 KiB) und
-  prüft jede Adresse mit `urls::check_one`. Markup wird in ein eigenes Dokument geparst (`DOMParser`), aus dem nur
+  `text/plain` je 32 Ki Zeichen und nur ganze Zeilen, Markup über 128 KiB wird nicht gelesen, höchstens 50 Paare
+  aus Adresse und Titel mit zusammen 16 Ki Zeichen, kein halbes Zeichen) und reicht ihn an `parse_dropped_links`;
+  Rust begrenzt noch einmal (zusammen 256 KiB), prüft jede Adresse mit `urls::check_one` und nimmt höchstens
+  20 Links je Drop – wie viele Zeilen der Drag eines Links trägt, bestimmt die Seite. Die Liste wächst nie über
+  die 200 Zeilen, die `check_rows` auf einmal prüft. Markup wird in ein eigenes Dokument geparst (`DOMParser`), aus dem nur
   `href`, Text, `title`, `aria-label` und `alt` gelesen werden – es berührt das Dokument des Fensters nie.
 - **Ein Drop nennt nie eine Datei.** `file:`, ein bloßer Pfad, `javascript:` und `data:` scheitern an `check_one`
   und werden nur gezählt; `parse_dropped` kennt weder Platte noch `PickedFiles`. Videodateien kommen weiter nur
   über den Dialog in Rust.
 - **Jeder Drag von außen wird der Seite weggenommen** (`preventDefault`, keine Weitergabe), auch während ein Job
   läuft oder ein Dialog offen ist: nichts landet in einem Eingabefeld oder im Editor, nichts navigiert. Ein Drag,
-  der im Fenster begann, bleibt unberührt.
+  der im Fenster begann, bleibt unberührt. Dass gerade nichts angenommen wird, sagt der Hinweis – der Mauszeiger
+  kann es auf macOS nicht (wry macht aus `dropEffect = 'none'` ein „kopieren“).
 - **Navigation:** erlaubt sind `tauri://localhost`, `http(s)://tauri.localhost` und – nur im Dev-Build – die
   `devUrl`. Alles andere lehnt `navigation::stays_in_app` ab.
 - Kein Netz: Beim Loslassen startet kein Programm. Fehlt der Titel, bleibt der Targetname leer.
