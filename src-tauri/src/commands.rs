@@ -600,6 +600,17 @@ mod command_rules {
         );
     }
 
+    /// The window must not be able to name the files that only a dialog of the system sets
+    /// (`whisper.modelPath`): the command saves through the function that keeps them.
+    #[test]
+    fn the_settings_of_the_window_are_saved_without_its_paths() {
+        let src = SOURCES[0].1;
+        let at = src.find("pub async fn save_settings").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("settings::save_from_window("), "{body}");
+        assert!(!body.contains("settings::save("), "{body}");
+    }
+
     #[test]
     fn the_rule_sees_every_command_file_and_every_spelling() {
         // further command files go to `src/commands/<area>.rs` and into SOURCES

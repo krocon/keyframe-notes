@@ -287,8 +287,16 @@ pub fn save_from_window(config: &Path, settings: &Settings) -> Result<Settings, 
     save(config, &next)
 }
 
-/// Remembers the model file the user chose in the dialog (empty = none).
+/// Remembers the model file the user chose in the dialog (empty = none). A path that cannot
+/// be stored exactly as it is (a control character, blanks at its ends, too long) is refused –
+/// never silently another path.
 pub fn set_whisper_model(config: &Path, path: &str) -> Result<Settings, AppError> {
+    if clean_path(path) != path {
+        return Err(invalid(
+            "This path cannot be stored",
+            &config.join(FILE_NAME),
+        ));
+    }
     let mut next = load(config).settings;
     next.whisper.model_path = path.to_string();
     save(config, &next)
@@ -393,18 +401,23 @@ mod tests {
         assert_eq!(saved.download.max_height, 720);
         assert_eq!(load(d.path()).settings, saved);
         assert_eq!(saved.tool_settings().whisper, "/opt/whisper-cli");
-        // "remove" empties it; a path with a line break is none
+        // "remove" empties it
         assert_eq!(
             set_whisper_model(d.path(), "").unwrap().whisper.model_path,
             ""
         );
-        assert_eq!(
-            set_whisper_model(d.path(), "/a\nb")
-                .unwrap()
-                .whisper
-                .model_path,
-            ""
-        );
+        // a path that cannot be stored as it is (a line break, blanks at the edge) is refused –
+        // never silently another path, or none
+        set_whisper_model(d.path(), "/modelle/a.bin").unwrap();
+        for odd in ["/a\nb.bin", " /modelle/b.bin", "/modelle/b.bin "] {
+            assert_eq!(
+                set_whisper_model(d.path(), odd).unwrap_err().code,
+                AppErrorCode::InvalidSettings,
+                "{odd:?}"
+            );
+        }
+        assert_eq!(load(d.path()).settings.whisper.model_path, "/modelle/a.bin");
+        set_whisper_model(d.path(), "").unwrap();
         // a file written before this setting existed
         std::fs::write(
             d.path().join(FILE_NAME),

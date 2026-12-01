@@ -575,17 +575,43 @@ impl Work<'_> {
         {
             return Ok(StageResult::Kept);
         }
+        // the recogniser found nothing to recognise last time, and nothing changed since: the
+        // video is not listened to again (minutes of work for the same answer)
+        let heard = self.env.whisper.as_ref().map(|w| {
+            (
+                whisper::model_name(&w.model),
+                self.env.tool_versions.whisper.clone(),
+            )
+        });
+        let rec = self.manifest.stage(StageId::Transcript);
+        if rec.state == StageState::Missing
+            && matches!(rec.reason.as_deref(), Some("no_speech" | "no_audio"))
+            && let Some((model, version)) = &heard
+            && rec.extra.get("model").and_then(Value::as_str) == Some(model)
+            && rec.extra.get("whisper").and_then(Value::as_str) == Some(version)
+        {
+            return Ok(StageResult::Kept);
+        }
         let mut model = None;
         let t = match self.youtube_transcript() {
             Ok(Some(t)) => t,
             Err(e) if e.code == AppErrorCode::Cancelled => return Err(e),
             youtube => match (self.env.whisper.clone(), youtube) {
-                (Some(w), _) => match self.whisper_transcript(&w)? {
+                (Some(w), youtube) => match self.whisper_transcript(&w)? {
                     Ok(t) => {
                         model = Some(whisper::model_name(&w.model));
                         t
                     }
-                    Err(reason) => return Self::missing(reason),
+                    Err(reason) => {
+                        // subtitles exist but could not be loaded: that stays the news
+                        youtube?;
+                        let (model, version) = heard.unwrap_or_default();
+                        return Ok(StageResult::Record(
+                            StageRecord::with(StageState::Missing, &now_iso(), Some(reason))
+                                .set("model", model)
+                                .set("whisper", version),
+                        ));
+                    }
                 },
                 (None, Err(e)) => return Err(e),
                 (None, Ok(_)) => return Self::missing("no_subtitles"),
@@ -593,6 +619,14 @@ impl Work<'_> {
         };
         let json = serde_json::to_vec_pretty(&t.to_json())
             .map_err(|e| failed(AppErrorCode::Internal, e.to_string(), None))?;
+        if json.len() as u64 > MAX_TRANSCRIPT_FILE {
+            // it could be written, but never read again
+            return Err(failed(
+                AppErrorCode::TranscribeFailed,
+                "The transcript is too large",
+                None,
+            ));
+        }
         write(&self.dir.join("transcript.json"), &json)?;
         write(
             &self.dir.join("transcript.md"),
@@ -690,43 +724,72 @@ impl Work<'_> {
     }
 
     /// Recognises the speech of the video on this machine: ffmpeg writes the sound as WAV
-    /// into `.tmp/`, `whisper-cli` writes its words as JSON next to it. `Ok(Err(reason))`:
-    /// there is nothing to recognise.
+    /// into a fresh folder below `.tmp/`, `whisper-cli` writes its words as JSON next to it.
+    /// `Ok(Err(reason))`: there is nothing to recognise.
     fn whisper_transcript(
         &mut self,
         w: &Whisper,
     ) -> Result<Result<Transcript, &'static str>, AppError> {
-        let wrong = |message: String, path: Option<&Path>| {
-            failed(AppErrorCode::TranscribeFailed, message, path)
-        };
         let Some(video) = self.video_file() else {
             return Ok(Err("no_video"));
         };
         if !whisper::valid_model(&w.model) {
-            return Err(wrong("The model file is missing".into(), Some(&w.model)));
+            return Err(failed(
+                AppErrorCode::TranscribeFailed,
+                "The model file is missing",
+                Some(&w.model),
+            ));
         }
+        // a folder nobody else can have put anything into: made now, under a random name.
+        // The programs write with plain "open and truncate" – through any link they find
         let tmp = self.dir.join(TMP);
         real_dir_or_absent(&tmp).map_err(|e| io(&e, &tmp))?;
         std::fs::create_dir_all(&tmp).map_err(|e| io(&e, &tmp))?;
+        let work = whisper::new_work_dir();
+        let work_dir = self.dir.join(&work);
+        std::fs::create_dir(&work_dir).map_err(|e| io(&e, &work_dir))?;
+        let result = self.recognise(w, &video, &work);
+        // the sound of an hour is a hundred megabytes: gone before the slides start
+        let _ = std::fs::remove_dir_all(&work_dir);
+        result
+    }
+
+    fn recognise(
+        &mut self,
+        w: &Whisper,
+        video: &str,
+        work: &str,
+    ) -> Result<Result<Transcript, &'static str>, AppError> {
+        let wrong = |message: String, path: Option<&Path>| {
+            failed(AppErrorCode::TranscribeFailed, message, path)
+        };
         self.progress(StageId::Transcript, Progress::default());
         // 1. the sound, in the one form every build of the program reads
+        let audio = whisper::audio_file(work);
         let done = self.run_program(
             &self.env.programs.ffmpeg,
-            &ffmpeg::audio_args(&video, whisper::AUDIO_FILE),
+            &ffmpeg::audio_args(video, &audio),
             None,
             &mut |_| {},
         )?;
-        if !done.success || !is_plain_file(&self.dir.join(whisper::AUDIO_FILE)) {
+        if !done.success {
+            // "Stream map '0:a:0' matches no streams": the video has no sound track
+            if done.stderr.contains("matches no streams") {
+                return Ok(Err("no_audio"));
+            }
             return Err(wrong(ytdlp::error_text(&done.stderr), None));
         }
-        // 2. the words. A language the program does not know ends without a result (and with
-        // exit code 0): then it finds the language out itself
+        if !is_plain_file(&self.dir.join(&audio)) {
+            return Err(wrong("ffmpeg wrote no sound file".into(), None));
+        }
+        // 2. the words. A language the program does not know ends without a result and with
+        // exit code 0: then it finds the language out itself
         let asked = whisper::language_arg(self.manifest.video.language.as_deref());
         let mut languages = vec![asked];
         if languages[0] != "auto" {
             languages.push("auto".into());
         }
-        let out = self.dir.join(whisper::OUTPUT_FILE);
+        let out = self.dir.join(whisper::output_file(work));
         let duration = self.manifest.video.duration_seconds;
         let mut recognised = None;
         let mut said = String::new();
@@ -735,7 +798,7 @@ impl Work<'_> {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&e, &out)),
                 _ => {}
             }
-            let args = whisper::args(&w.model, language)
+            let args = whisper::args(&w.model, language, work)
                 .ok_or_else(|| wrong("The model path is not absolute".into(), Some(&w.model)))?;
             let reporter = self.reporter;
             let mut lines = Lines::new(whisper::MAX_LINE);
@@ -751,16 +814,19 @@ impl Work<'_> {
             };
             let done =
                 self.run_program(&w.program, &args, None, &mut |b| lines.push(b, &mut take))?;
-            said = ytdlp::error_text(&done.stderr);
-            // the exit code proves nothing (an unknown argument ends with 0): the file does
-            if done.success
-                && let Some(bytes) = read_text(&out, whisper::MAX_JSON_BYTES)
-                    .map_err(|e| wrong(e.message, Some(&out)))?
+            said = whisper::error_text(&done.stderr);
+            if !done.success {
+                // it failed (no model, a crash after twenty minutes): not asked a second time
+                break;
+            }
+            // exit code 0 proves nothing (an unknown argument ends with 0): the file does
+            if let Some(bytes) = read_text(&out, whisper::MAX_JSON_BYTES)
+                .map_err(|e| wrong(e.message, Some(&out)))?
             {
-                recognised =
-                    Some(whisper::parse(&bytes).map_err(|e| {
-                        wrong(format!("The result cannot be read: {e:?}"), Some(&out))
-                    })?);
+                recognised = Some(
+                    whisper::parse(&bytes)
+                        .map_err(|e| wrong(format!("The result cannot be read: {e:?}"), None))?,
+                );
                 break;
             }
         }

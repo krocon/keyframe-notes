@@ -16,6 +16,7 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   `ggml-large-v3-turbo.bin`), in den Einstellungen wählen, ein Video ohne Untertitel starten. Bisher lief die
   Erkennung nur gegen ein nachgestelltes `whisper-cli`; die Aufrufe stammen aus dem Quelltext von whisper.cpp 1.9.6.
   Danach: `KN_E2E_TARGET=<Ordner> KN_WHISPER_MODEL=<Datei> cargo test real_run -- --ignored --nocapture`.
+  Dabei auch ansehen: Sprachen ohne Leerzeichen (mit `--split-on-word` ist dort ein „Wort“ ein ganzes Segment).
 
 ## 2. Prompt 001, Reste
 

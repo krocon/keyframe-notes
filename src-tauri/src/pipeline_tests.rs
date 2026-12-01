@@ -41,6 +41,11 @@ download)
   echo "$M|dl|1000|1000|NA|50"
   echo "$M|pp|started"
   echo video > video.webm
+  if [ -f "$here/plant-links" ]; then
+    mkdir -p .tmp
+    ln -s "$here/victim-audio" .tmp/audio.wav
+    ln -s "$here/victim-json" .tmp/whisper.json
+  fi
   if [ -f "$here/file-outside" ]; then
     echo "$M|file|\"/tmp/somewhere-else/../../etc/passwd\""
   else
@@ -61,7 +66,10 @@ if [ $analysis = yes ]; then
   cat "$here/frames.raw"
 else
   if [ -f "$here/frame-fail" ]; then exit 1; fi
-  case "$last" in *audio.wav) if [ -f "$here/audio-fail" ]; then echo "Stream map '0:a:0' matches no streams." >&2; exit 1; fi ;; esac
+  case "$last" in *audio.wav)
+    if [ -f "$here/audio-fail" ]; then echo "Stream map '0:a:0' matches no streams." >&2; exit 1; fi
+    if [ -f "$here/audio-broken" ]; then echo "Invalid data found when processing input" >&2; exit 1; fi ;;
+  esac
   printf 'JPEG %s' "$last" > "$last"
 fi
 "#;
@@ -76,7 +84,12 @@ for a in "$@"; do
   case "$prev" in --output-file) out=$a ;; --language) lang=$a ;; esac
   prev=$a
 done
-if [ -f "$here/whisper-exit3" ]; then echo "error: failed to initialize whisper context" >&2; exit 3; fi
+if [ -f "$here/whisper-exit3" ]; then
+  echo "error: failed to initialize whisper context" >&2
+  echo "usage: whisper-cli [options] file0 file1 ..." >&2
+  echo "  -h,        --help              [default] show this help message and exit" >&2
+  exit 3
+fi
 if [ -f "$here/whisper-unknown-language" ] && [ "$lang" != auto ]; then echo "error: unknown language '$lang'" >&2; exit 0; fi
 echo "[00:00:00.500 --> 00:00:00.900]   Willkommen"
 if [ -f "$here/whisper-hang" ]; then echo '{"transcription": [' > "$out.json"; touch "$here/whisper-started"; sleep 60; fi
@@ -560,18 +573,37 @@ fn without_subtitles_the_speech_is_recognised_on_this_machine() {
     // how the programs were called
     let ff = f.calls("ff-calls.log");
     assert!(
-        ff.iter().any(|c| c.ends_with(
-            "-i video.webm -vn -sn -dn -map 0:a:0 -ac 1 -ar 16000 -c:a pcm_s16le -f wav .tmp/audio.wav"
-        )),
+        ff.iter().any(|c| c.contains(
+            "-i video.webm -vn -sn -dn -map 0:a:0 -ac 1 -ar 16000 -c:a pcm_s16le -f wav .tmp/w-KN"
+        ) && c.ends_with("/audio.wav")),
         "{ff:?}"
     );
+    let calls = f.calls("whisper-calls.log");
+    assert_eq!(calls.len(), 1);
+    let model = env.whisper.as_ref().unwrap().model.display().to_string();
+    let words: Vec<&str> = calls[0][model.len() + 9..].split(' ').collect();
+    assert!(calls[0].starts_with(&format!("--model {model} ")));
+    // a fresh folder below `.tmp/` for the sound and the result
+    let work = words[1].strip_suffix("/audio.wav").unwrap();
+    assert!(
+        work.starts_with(".tmp/w-KN") && work.len() == 7 + 34,
+        "{work}"
+    );
     assert_eq!(
-        f.calls("whisper-calls.log"),
-        [format!(
-            "--model {} --file .tmp/audio.wav --language de --output-json --output-file .tmp/whisper \
-             --max-len 1 --split-on-word --no-prints",
-            env.whisper.as_ref().unwrap().model.display()
-        )]
+        words,
+        [
+            "--file",
+            &format!("{work}/audio.wav"),
+            "--language",
+            "de",
+            "--output-json",
+            "--output-file",
+            &format!("{work}/whisper"),
+            "--max-len",
+            "1",
+            "--split-on-word",
+            "--no-prints"
+        ]
     );
     assert_eq!(
         f.calls("yt-calls.log").len(),
@@ -677,7 +709,15 @@ fn a_recogniser_that_fails_is_reported_and_the_rest_runs() {
     let (r, _) = f.run(&env, "v");
     let e = r.unwrap().unwrap();
     assert_eq!(e.code, AppErrorCode::TranscribeFailed);
-    assert_eq!(e.message, "error: failed to initialize whisper context");
+    assert_eq!(
+        e.message, "error: failed to initialize whisper context",
+        "the error line, not the last line of the usage text"
+    );
+    assert_eq!(
+        f.calls("whisper-calls.log").len(),
+        1,
+        "a program that failed is not asked a second time"
+    );
 
     // the model file is gone: the program is not even started
     let f = Fixture::new();
@@ -690,15 +730,15 @@ fn a_recogniser_that_fails_is_reported_and_the_rest_runs() {
     assert_eq!(e.message, "The model file is missing");
     assert!(f.calls("whisper-calls.log").is_empty());
 
-    // the video has no sound
+    // the sound cannot be read
     let f = Fixture::new();
     f.without_subtitles();
     let env = whisper_env(&f, None);
-    f.flag("audio-fail", true);
+    f.flag("audio-broken", true);
     let (r, _) = f.run(&env, "v");
     let e = r.unwrap().unwrap();
     assert_eq!(e.code, AppErrorCode::TranscribeFailed);
-    assert!(e.message.contains("matches no streams"));
+    assert!(e.message.contains("Invalid data"));
     assert!(f.calls("whisper-calls.log").is_empty());
 
     // a result that is no JSON
@@ -761,6 +801,114 @@ fn a_language_the_recogniser_does_not_know_and_a_video_without_speech() {
     assert_eq!(
         (t.state, t.reason.as_deref()),
         (StageState::Missing, Some("no_speech"))
+    );
+}
+
+#[test]
+fn links_planted_in_the_work_area_of_the_recogniser_are_never_written_through() {
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    for victim in ["victim-audio", "victim-json"] {
+        std::fs::write(f.bin.join(victim), "mine").unwrap();
+    }
+    // while the video loads, somebody puts links where the sound and the result would go
+    f.flag("plant-links", true);
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    for victim in ["victim-audio", "victim-json"] {
+        assert_eq!(
+            std::fs::read_to_string(f.bin.join(victim)).unwrap(),
+            "mine",
+            "{victim} was written through a link"
+        );
+    }
+    assert_eq!(
+        f.manifest("v").stage(StageId::Transcript).extra["source"],
+        "whisper"
+    );
+    assert!(!f.dir("v").join(".tmp").exists());
+}
+
+#[test]
+fn a_video_without_speech_is_not_listened_to_again() {
+    let transcript_of = |f: &Fixture| f.manifest("v").stage(StageId::Transcript).clone();
+    let audio_calls = |f: &Fixture| {
+        f.calls("ff-calls.log")
+            .iter()
+            .filter(|c| c.ends_with("audio.wav"))
+            .count()
+    };
+    let f = Fixture::new();
+    f.without_subtitles();
+    let mut env = whisper_env(&f, None);
+    std::fs::write(
+        f.bin.join("whisper.json"),
+        crate::transcript::whisper::tests::json("de", &[(0, 9000, " [Musik]")]),
+    )
+    .unwrap();
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    let t = transcript_of(&f);
+    assert_eq!(t.reason.as_deref(), Some("no_speech"));
+    assert_eq!(t.extra["model"], "ggml-test ü.bin");
+    assert_eq!(t.extra["whisper"], "1.9.6");
+    // the next start with the same model: neither ffmpeg nor the recogniser run again
+    let (r, seen) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(
+        (f.calls("whisper-calls.log").len(), audio_calls(&f)),
+        (1, 1)
+    );
+    assert!(
+        seen.stages
+            .lock()
+            .unwrap()
+            .contains(&(StageId::Transcript, StageState::Missing))
+    );
+    // another model may hear more
+    let other = f.bin.join("ggml-other.bin");
+    std::fs::write(&other, b"lmgg").unwrap();
+    env.whisper.as_mut().unwrap().model = other;
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(f.calls("whisper-calls.log").len(), 2);
+
+    // a video without a sound track: nothing to recognise – no failure, and not tried again
+    let f = Fixture::new();
+    f.without_subtitles();
+    let env = whisper_env(&f, None);
+    f.flag("audio-fail", true);
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    let t = transcript_of(&f);
+    assert_eq!(
+        (t.state, t.reason.as_deref()),
+        (StageState::Missing, Some("no_audio"))
+    );
+    assert!(f.calls("whisper-calls.log").is_empty());
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(audio_calls(&f), 1);
+}
+
+#[test]
+fn the_error_of_youtube_is_not_lost_when_the_recogniser_has_nothing() {
+    let f = Fixture::new();
+    f.flag("vtt", false); // a track is listed, but cannot be loaded
+    let env = whisper_env(&f, None);
+    std::fs::write(
+        f.bin.join("whisper.json"),
+        crate::transcript::whisper::tests::json("de", &[]),
+    )
+    .unwrap();
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap().unwrap().code, AppErrorCode::SubtitlesFailed);
+    let t = f.manifest("v").stage(StageId::Transcript).clone();
+    assert_eq!(
+        (t.state, t.error.as_deref()),
+        (StageState::Failed, Some("subtitles_failed")),
+        "next time the subtitles are tried again"
     );
 }
 

@@ -40,13 +40,15 @@
 
 ```
 ffmpeg       -hide_banner -loglevel error -nostdin -y -i video.<ext> -vn -sn -dn -map 0:a:0
-             -ac 1 -ar 16000 -c:a pcm_s16le -f wav .tmp/audio.wav
-whisper-cli  --model <abs Modell> --file .tmp/audio.wav --language <xx|auto>
-             --output-json --output-file .tmp/whisper --max-len 1 --split-on-word --no-prints
+             -ac 1 -ar 16000 -c:a pcm_s16le -f wav <W>/audio.wav
+whisper-cli  --model <abs Modell> --file <W>/audio.wav --language <xx|auto>
+             --output-json --output-file <W>/whisper --max-len 1 --split-on-word --no-prints
 whisper-cli  --version                                    (Werkzeugstatus)
 ```
 
 Arbeitsordner = Ordner des Videos, Umgebung wie bei den anderen Programmen. Kein Zeitlimit (Abbruch jederzeit).
+`<W>` = `.tmp/w-<Zufallsmarke>`: ein Ordner, der unmittelbar vorher mit `create_dir` entsteht und nach der Stufe
+wieder verschwindet (Review #1) – beide Programme schreiben mit „öffnen und kürzen“, also durch jeden Link.
 
 ### Einstellungen (Schema bleibt v1; neue Felder haben Defaults)
 
@@ -72,7 +74,8 @@ Arbeitsordner = Ordner des Videos, Umgebung wie bei den anderen Programmen. Kein
 - Segmente aus Wörtern: neues Segment nach einer Pause ab 800 ms, nach einem Satzende (ab drei Wörtern) oder
   spätestens nach 40 Wörtern. Hinweise in Klammern (`[Musik]`, `(lacht)`, `*…*`) fallen weg, auch über mehrere
   Wörter.
-- Grenzen: JSON höchstens 64 MiB, 400 000 Wörter, 200 Zeichen je Wort.
+- Grenzen: JSON höchstens 64 MiB, 200 000 Wörter (beim Lesen gezählt, nicht danach), 200 Zeichen je Wort, 8 MiB
+  Text insgesamt – damit bleibt `transcript.json` unter den 64 MiB, die wieder gelesen werden.
 - Mitschrift: Hat ein Segment Wörter, zählt für die Zuordnung zum Slide der Beginn **jedes Worts**.
 
 ### Zustände
@@ -82,11 +85,14 @@ Arbeitsordner = Ordner des Videos, Umgebung wie bei den anderen Programmen. Kein
 | YouTube liefert | `done`, wie bisher – Whisper wird nicht gestartet |
 | YouTube hat nichts, Whisper nicht eingerichtet | `missing`, Grund `no_subtitles` (Text nennt jetzt Whisper) |
 | YouTube hat nichts, Whisper fertig | `done`, Quelle `whisper` |
-| Whisper hört keine Sprache | `missing`, Grund `no_speech` |
+| Whisper hört keine Sprache | `missing`, Grund `no_speech` – mit Modell und Version; bei gleichem Modell wird nicht noch einmal zugehört |
+| Das Video hat keine Tonspur | `missing`, Grund `no_audio` (ffmpeg: „matches no streams“) |
+| YouTube-Untertitel scheitern **und** Whisper hat nichts | `failed`, `subtitles_failed` – der Fehler geht nicht verloren |
 | Whisper scheitert (kein JSON, Exit ≠ 0, Modell fehlt) | `failed`, Code **`transcribe_failed`** (neu) |
 | YouTube-Untertitel scheitern, Whisper nicht eingerichtet | `failed`, `subtitles_failed` wie bisher |
 
-`missing` wird bei jedem Start neu versucht (das war schon so) – wer Whisper später einrichtet, startet einfach neu.
+`missing` mit `no_subtitles` wird bei jedem Start neu versucht (das war schon so) – wer Whisper später einrichtet,
+startet einfach neu.
 
 ### Oberfläche
 
@@ -107,7 +113,7 @@ auf stdout aus, kopiert eine vorbereitete JSON-Datei nach `<-of>.json` und kennt
 - [x] Phase 2 Rust (`b677935`): `transcript/whisper.rs` (Argumente, JSON feindlich lesen, Wörter → Segmente,
       Fortschritt aus stdout), `Segment.words`, Mitschrift am Wort, `whisper-cli` in der Werkzeugsuche (zählt nur
       mit `whisper.cpp version:`), `tools.whisperPath`, `whisper.modelPath` (nur über `pick_whisper_model`),
-      Stufe `transcript` mit Rückfall, Fehlercode `transcribe_failed`. 151 Rust-Tests grün, davon 6 neue mit
+      Stufe `transcript` mit Rückfall, Fehlercode `transcribe_failed`. Nach dem Review 155 Rust-Tests grün, davon 9 mit
       nachgestelltem `whisper-cli` (alle Artefakte, Untertitel gewinnen, Fehlerbilder, Sprache, Abbruch und Nachholen).
 - [x] Phase 3 Frontend: Werkzeugstatus (Whisper nur in der Zeile, wenn gefunden), Einstellungen „Spracherkennung“
       (Programmpfad, Modell wählen/entfernen), Texte en/de. 70 Frontend-Tests grün.
@@ -115,3 +121,21 @@ auf stdout aus, kopiert eine vorbereitete JSON-Datei nach `<-of>.json` und kennt
       **Nicht gelaufen: ein echtes `whisper-cli`** – auf Marcs Mac ist keines installiert, und die App installiert
       nichts. Was das für die Akzeptanzkriterien heißt: 1, 3 und 5 sind geprüft (Tests), 2 und 4 nur mit dem
       nachgestellten Programm.
+
+## Externes Review (01.12.2026) – Befunde und was daraus wurde
+
+Ein Agent, der den Code nicht geschrieben hat, las die Änderung gegen `CLAUDE.md` §4. Kein kritischer Befund;
+Argument-Bau, die Regel für den Modellpfad, Abbruch und die DTOs hielten. Jeder behobene Punkt bekam zuerst einen
+roten Test.
+
+| # | Befund | Entscheidung | Test |
+|---|---|---|---|
+| 1 | Ein Link unter `.tmp/audio.wav` (gelegt, während das Video lädt) wird von ffmpeg `-y` überschrieben – mit dem echten ffmpeg bestätigt | **behoben:** frischer Ordner `.tmp/w-<Zufall>` je Erkennung, mit `create_dir` | `pipeline::links_planted_in_the_work_area_of_the_recogniser_are_never_written_through` |
+| 2 | Ein Video ohne Sprache wird bei jedem Start neu erkannt; ein Video ohne Tonspur scheitert jedes Mal | **behoben:** `no_speech`/`no_audio` merken Modell und Version und werden damit behalten | `pipeline::a_video_without_speech_is_not_listened_to_again` |
+| 3 | Größen erst nach dem Aufbau geprüft: Millionen leerer Einträge; `transcript.json` kann größer werden als die Lesegrenze | **behoben:** Einträge werden beim Lesen gezählt, 8 MiB Text insgesamt, Prüfung vor dem Schreiben | `whisper::hostile_files_are_bounded_and_cleaned` |
+| 4 | Scheitern die YouTube-Untertitel und Whisper hat nichts, geht der Fehler als `missing` verloren | **behoben** | `pipeline::the_error_of_youtube_is_not_lost_when_the_recogniser_has_nothing` |
+| 5 | Zweiter Lauf mit `auto` auch nach einem Absturz; als Fehlertext die letzte Zeile der Hilfe | **behoben:** zweiter Lauf nur nach Exit 0 ohne Datei; die Zeile `error: …` zählt | `pipeline::a_recogniser_that_fails_is_reported_and_the_rest_runs` |
+| 6 | `pick_whisper_model` speichert still einen anderen Pfad (gekürzt oder leer) | **behoben:** ein Pfad, der sich nicht unverändert speichern lässt, wird abgelehnt | `settings::the_window_cannot_name_the_model_file` |
+| 7 | Sprachen ohne Leerzeichen (Chinesisch, Japanisch, Thai): ein „Wort“ ist ein ganzes Segment | **offen** – nur mit dem echten Programm zu klären (`TODO.md`) | – |
+| 8 | Die Tonspur bleibt bis zum Ende des Laufs liegen | **behoben** mit #1 | – |
+| – | `tools.whisperPath` ist weiter Text aus dem Fenster | wie die anderen Programmpfade – Marcs offene Entscheidung aus Review 001 #1 | – |

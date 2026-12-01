@@ -155,6 +155,7 @@ jede Fähigkeit ist ein eigener, schmaler Command in `commands.rs`.
   die ganze Gruppe beendet. Gelesen werden höchstens 4 KiB, übernommen nur `[0-9A-Za-z.+_-]{1,40}`.
 - Nichts davon wird geloggt.
 - `whisper-cli` (optional) zählt nur, wenn `--version` mit `whisper.cpp version:` antwortet. Es bekommt jeden Wert
-  als eigenes Argument (das Programm kennt weder `--opt=wert` noch `--`), die Tonspur als `.tmp/audio.wav` und
-  schreibt nach `.tmp/whisper.json`; `.tmp/` muss ein echter Ordner sein. Ein Exit-Code 0 gilt nicht als Erfolg –
-  nur die Datei, die sich lesen lässt (höchstens 64 MiB, 200 000 Wörter).
+  als eigenes Argument (das Programm kennt weder `--opt=wert` noch `--`). Tonspur und Ergebnis liegen in einem
+  Ordner `.tmp/w-<Zufallsmarke>`, der je Erkennung mit `create_dir` entsteht: ffmpeg und `whisper-cli` schreiben
+  durch jeden Link, den sie unter einem bekannten Namen fänden. Ein Exit-Code 0 gilt nicht als Erfolg – nur die
+  Datei, die sich lesen lässt (höchstens 64 MiB, 200 000 Wörter, 8 MiB Text).
