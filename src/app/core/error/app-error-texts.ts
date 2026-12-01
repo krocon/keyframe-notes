@@ -18,6 +18,7 @@ const EN = {
   cancelled: 'Cancelled.',
   download_failed: 'The video could not be loaded.',
   subtitles_failed: 'The subtitles could not be loaded or read.',
+  transcribe_failed: 'The speech recognition on this computer did not work.',
   slides_failed: 'The slides could not be made.',
   manifest_invalid:
     'The file keyframe-notes.json in the folder cannot be read. Nothing was changed.',

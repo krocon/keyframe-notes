@@ -12,7 +12,10 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 - **Anbieter `anthropic`** mit einem echten API-Schlüssel einmal laufen lassen (Bilder, Fallbacks). Getestet ist er
   gegen einen lokalen Testserver.
 - **Ein zweites Video mit klassischen, stehenden Folien** für die Slide-Schwellen (Design 001 §9).
-- `main` ist lokal einen Commit vor `origin/main` (Phase 1a); `feat/durchstich` ist gepusht. Merge nach der Abnahme.
+- **Whisper echt ausprobieren** (Prompt 002): `brew install whisper-cpp`, ein Modell laden (z. B.
+  `ggml-large-v3-turbo.bin`), in den Einstellungen wählen, ein Video ohne Untertitel starten. Bisher lief die
+  Erkennung nur gegen ein nachgestelltes `whisper-cli`; die Aufrufe stammen aus dem Quelltext von whisper.cpp 1.9.6.
+  Danach: `KN_E2E_TARGET=<Ordner> KN_WHISPER_MODEL=<Datei> cargo test real_run -- --ignored --nocapture`.
 
 ## 2. Prompt 001, Reste
 

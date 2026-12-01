@@ -18,6 +18,7 @@ const SAME = new Set([
   'Keyframe Notes',
   'yt-dlp',
   'ffmpeg',
+  'whisper-cli',
   'Videos',
   'Start',
   'URL',

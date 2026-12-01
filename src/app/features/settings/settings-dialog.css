@@ -35,6 +35,18 @@ label {
   width: 7rem;
 }
 
+.picked {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+
+  & .wide {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
 select.field,
 input.field:not(.wide, .number) {
   justify-self: start;

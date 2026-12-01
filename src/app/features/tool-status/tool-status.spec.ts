@@ -47,7 +47,9 @@ describe('ToolStatus', () => {
     expect(el.querySelector('.row')).toBeNull();
     await expand();
     const texts = rows();
-    expect(texts).toHaveLength(3);
+    expect(texts).toHaveLength(4);
+    expect(texts[3]).toContain('whisper-cli');
+    expect(texts[3]).toContain('optional'); // not there, and nothing is wrong with that
     expect(texts[0]).toContain('yt-dlp');
     expect(texts[0]).toContain('2026.11.23');
     expect(texts[0]).toContain('/opt/homebrew/bin/yt-dlp');
@@ -55,6 +57,24 @@ describe('ToolStatus', () => {
     expect(texts[2]).toContain('deno');
     expect(el.querySelector('[role=alert]')).toBeNull();
     expect(el.querySelector('button')?.disabled).toBe(false);
+  });
+
+  it('names the speech recogniser in the one line only when it was found', async () => {
+    await answer(
+      report({ whisper: tool({ version: '1.9.6', path: '/opt/homebrew/bin/whisper-cli' }) }),
+    );
+    expect(items()).toEqual(['yt-dlp 2026.11.23', 'ffmpeg 9.1', 'deno 2.9.8', 'whisper-cli 1.9.6']);
+    await expand();
+    expect(rows()[3]).toContain('/opt/homebrew/bin/whisper-cli');
+  });
+
+  it('does not block on a speech recogniser that is missing or does not answer', async () => {
+    await answer(report({ whisper: tool({ state: 'failed', version: null, configured: true }) }));
+    // still the one line – and without the program that cannot be used
+    expect(items()).toHaveLength(3);
+    expect(el.querySelector('[role=alert]')).toBeNull();
+    await expand();
+    expect(rows()[3]).toContain('found, but it does not answer');
   });
 
   it('says what is missing and where it looked', async () => {

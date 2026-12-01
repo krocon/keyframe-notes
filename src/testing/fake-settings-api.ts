@@ -7,6 +7,7 @@ export class FakeSettingsApi extends SettingsApi {
   rules = '';
   key: string | null = null;
   picked: string | null = '/chosen';
+  pickedModel: string | null = '/models/ggml-base.bin';
   readonly saved: Settings[] = [];
   error: unknown = null;
 
@@ -22,8 +23,10 @@ export class FakeSettingsApi extends SettingsApi {
       throw this.error;
     }
     this.saved.push(settings);
-    this.file = { settings, problems: [] };
-    return settings;
+    // like Rust: the model path of the file stays, whatever the window sent
+    const kept = { ...settings, whisper: this.file.settings.whisper };
+    this.file = { settings: kept, problems: [] };
+    return kept;
   }
 
   async loadRules(): Promise<string> {
@@ -39,6 +42,24 @@ export class FakeSettingsApi extends SettingsApi {
 
   async pickTargetDir(): Promise<string | null> {
     return this.picked;
+  }
+
+  async pickWhisperModel(): Promise<string | null> {
+    if (this.error) {
+      throw this.error;
+    }
+    if (this.pickedModel !== null) {
+      this.setModel(this.pickedModel);
+    }
+    return this.pickedModel;
+  }
+
+  async clearWhisperModel(): Promise<void> {
+    this.setModel('');
+  }
+
+  private setModel(modelPath: string): void {
+    this.file = { ...this.file, settings: { ...this.file.settings, whisper: { modelPath } } };
   }
 
   async hasKey(): Promise<boolean> {

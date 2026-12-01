@@ -52,6 +52,11 @@ export class SettingsStore {
     }
   }
 
+  /** The model file changed through the dialog of the system (Rust saved it already). */
+  setWhisperModel(modelPath: string): void {
+    this._settings.update((s) => ({ ...s, whisper: { modelPath } }));
+  }
+
   /** The target folder changed through the dialog of the system (Rust saved it already). */
   setTargetDir(dir: string): void {
     this._settings.update((s) => ({ ...s, target: { dir } }));

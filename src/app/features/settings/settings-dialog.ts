@@ -80,6 +80,42 @@ import { SETTINGS_TEXTS } from './settings-texts';
       </fieldset>
 
       <fieldset>
+        <legend>{{ t.whisper }}</legend>
+        <label>
+          <span>{{ t.whisperPath }}</span>
+          <input
+            class="field wide"
+            type="text"
+            spellcheck="false"
+            [placeholder]="t.pathPlaceholder"
+            [value]="draft().tools.whisperPath"
+            (input)="tool('whisperPath', $any($event.target).value)"
+          />
+        </label>
+        <label for="kn-whisper-model">{{ t.whisperModel }}</label>
+        <span class="picked">
+          <input
+            id="kn-whisper-model"
+            class="field wide"
+            type="text"
+            readonly
+            [value]="store.settings().whisper.modelPath"
+            [placeholder]="t.whisperNoModel"
+          />
+          <button type="button" class="btn" (click)="pickModel()">{{ t.whisperChoose }}</button>
+          <button
+            type="button"
+            class="btn"
+            [disabled]="store.settings().whisper.modelPath === ''"
+            (click)="clearModel()"
+          >
+            {{ t.whisperRemove }}
+          </button>
+        </span>
+        <p class="hint">{{ t.whisperHint }}</p>
+      </fieldset>
+
+      <fieldset>
         <legend>{{ t.slides }}</legend>
         @for (f of slideNumbers; track f.key) {
           <label>
@@ -269,6 +305,28 @@ export class SettingsDialog {
 
   protected ai(key: keyof Settings['ai'], value: string | boolean): void {
     this.draft.update((d) => ({ ...d, ai: { ...d.ai, [key]: value } }));
+  }
+
+  /** "Choose…": the file dialog of the system – Rust remembers the model at once. */
+  protected async pickModel(): Promise<void> {
+    try {
+      const path = await this.api.pickWhisperModel();
+      if (path !== null) {
+        this.store.setWhisperModel(path);
+      }
+      this.error.set(null);
+    } catch (err) {
+      this.error.set(toAppError(err));
+    }
+  }
+
+  protected async clearModel(): Promise<void> {
+    try {
+      await this.api.clearWhisperModel();
+      this.store.setWhisperModel('');
+    } catch (err) {
+      this.error.set(toAppError(err));
+    }
   }
 
   protected async deleteKey(): Promise<void> {

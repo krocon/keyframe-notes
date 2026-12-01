@@ -13,7 +13,10 @@
 
 ## 1. Stand
 
-- **Prompt 001 (Projekt und erster Durchstich) ist umgesetzt** – Branch `feat/durchstich`, Design und Fortschritt:
+- **Prompt 002 (Sprechtext lokal mit Whisper) ist umgesetzt** (`prompts/done/002-whisper*.md`): zweite Quelle für die
+  Stufe `transcript`, wenn YouTube keine Untertitel hat – `whisper-cli` (whisper.cpp) mit einem Modell des Nutzers.
+  Nur mit nachgestelltem Programm getestet; auf Marcs Mac ist kein `whisper-cli` installiert.
+- **Prompt 001 (Projekt und erster Durchstich) ist umgesetzt** – Design und Fortschritt:
   `prompts/001-projekt-und-durchstich.design.md`. Die App nimmt mehrere YouTube-URLs mit je einem Targetnamen und
   schreibt je Video einen Ordner: Video, Sprechtext (aus den YouTube-Untertiteln), Slides, Mitschrift, dazu die
   KI-Anfragen bzw. – mit einem Anbieter – Zusammenfassung und Nachbau-Prompt.
@@ -43,7 +46,8 @@ Nicht ausführbare Checks im Abschlussbericht mit Grund nennen. Port 1421, damit
 laufen kann.
 
 **Externe Programme** (werden nur gefunden, nie geladen, installiert oder aktualisiert): `yt-dlp`, `ffmpeg`,
-`deno` (oder `node`) – auf Marcs Mac unter `/opt/homebrew/bin`. Probeläufe mit echten Videos schreiben nach
+`deno` (oder `node`) – auf Marcs Mac unter `/opt/homebrew/bin` – und optional `whisper-cli` (dort nicht
+installiert). Probeläufe mit echten Videos schreiben nach
 `.work/` (gitignored), nie ins Repo.
 
 ## 3. Layout
@@ -83,7 +87,8 @@ src-tauri/                   Rust (Tauri 2)
   src/ytdlp.rs, ffmpeg.rs    Argument-Arrays; Zeilen hinter der Zufallsmarke lesen
   src/pipeline.rs            die sieben Stufen eines Videos (+ pipeline_tests.rs mit Fake-Programmen)
   src/jobs.rs                ein Job zur Zeit, Ereignisse, „Namen vorschlagen“
-  src/transcript/            Segmente, Absätze; vtt.rs (Parser), track.rs (welche Untertitelspur)
+  src/transcript/            Segmente (mit Wortzeiten), Absätze; vtt.rs (Parser), track.rs (welche Untertitelspur),
+                             whisper.rs (Argumente, JSON von whisper-cli feindlich lesen, Wörter → Segmente)
   src/slides/                Erkennung (ruhige Abschnitte, Auswahl), phash.rs
   src/notes.rs               Mitschrift und Kennzahlen
   src/ai/                    request.rs (Anfragen, Nachbau-Prompt), anthropic.rs, claude_cli.rs
@@ -120,6 +125,12 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
 - **Programmpfade** kommen nur aus der Suche oder aus den Einstellungen (`tools.*Path`: vom Nutzer im Dialog
   eingetragen, absolut, lokal, ausführbar) – nie mit einem Aufruf (Job, Command). Offene Frage aus dem Review 001:
   die Pfade über einen Dateidialog in Rust setzen statt als Text aus dem Fenster (`TODO.md`).
+- **Neue Pfade zu Dateien des Nutzers setzt nur ein Dateidialog in Rust** (seit 002: `whisper.modelPath` über
+  `pick_whisper_model`). `save_settings` übernimmt solche Felder nicht aus dem Fenster
+  (`settings::save_from_window`).
+- **`whisper-cli` ist anders als yt-dlp:** kein `--opt=wert`, kein `--`; jeder Wert ist ein eigenes Argument, was
+  nicht mit `-` beginnt, ist eine Eingabedatei, `@datei` eine Antwortdatei, und ein unbekanntes Argument endet mit
+  Exit 0. Also: Pfade absolut oder `.tmp/…`, Erfolg = die lesbare JSON-Datei (`transcript/whisper.rs`).
 - **Im eigenen Ordner wird keinem Link gefolgt:** gelesen wird nur, was eine normale Datei ist (`is_plain_file`),
   Unterordner (`ai/`, `slides/`, `.tmp/`) müssen echte Ordner sein, Temp-Dateien haben Zufallsnamen und werden nur
   neu angelegt (`write_atomic`). Auch ein Manifest ist fremder Text und wird beim Laden bereinigt.

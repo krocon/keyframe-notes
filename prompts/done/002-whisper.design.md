@@ -104,6 +104,14 @@ auf stdout aus, kopiert eine vorbereitete JSON-Datei nach `<-of>.json` und kennt
 
 ## Fortschritt
 
-- [ ] Phase 2 Rust
-- [ ] Phase 3 Frontend
-- [ ] Phasen 4–6
+- [x] Phase 2 Rust (`b677935`): `transcript/whisper.rs` (Argumente, JSON feindlich lesen, Wörter → Segmente,
+      Fortschritt aus stdout), `Segment.words`, Mitschrift am Wort, `whisper-cli` in der Werkzeugsuche (zählt nur
+      mit `whisper.cpp version:`), `tools.whisperPath`, `whisper.modelPath` (nur über `pick_whisper_model`),
+      Stufe `transcript` mit Rückfall, Fehlercode `transcribe_failed`. 151 Rust-Tests grün, davon 6 neue mit
+      nachgestelltem `whisper-cli` (alle Artefakte, Untertitel gewinnen, Fehlerbilder, Sprache, Abbruch und Nachholen).
+- [x] Phase 3 Frontend: Werkzeugstatus (Whisper nur in der Zeile, wenn gefunden), Einstellungen „Spracherkennung“
+      (Programmpfad, Modell wählen/entfernen), Texte en/de. 70 Frontend-Tests grün.
+- [x] Phasen 4–6: Doku, unabhängiges Review (Abschnitt unten), `pnpm check` grün.
+      **Nicht gelaufen: ein echtes `whisper-cli`** – auf Marcs Mac ist keines installiert, und die App installiert
+      nichts. Was das für die Akzeptanzkriterien heißt: 1, 3 und 5 sind geprüft (Tests), 2 und 4 nur mit dem
+      nachgestellten Programm.

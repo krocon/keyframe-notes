@@ -35,7 +35,9 @@ const EN = {
     failed: 'This did not work.',
   },
   reasons: {
-    no_subtitles: 'The video has no subtitles in its own language.',
+    no_subtitles:
+      'The video has no subtitles in its own language. With whisper-cli and a model (settings: speech recognition) the app recognises the speech itself.',
+    no_speech: 'The speech recognition heard no speech in the video.',
     no_transcript: 'There is no transcript.',
     no_video: 'The video was not loaded.',
     no_slides: 'There are no slides.',

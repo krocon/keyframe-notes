@@ -25,6 +25,7 @@ export function report(over: Partial<ToolsReport> = {}): ToolsReport {
     ytDlp: tool({ version: '2026.11.23', path: '/opt/homebrew/bin/yt-dlp' }),
     ffmpeg: tool({ version: '9.1', path: '/opt/homebrew/bin/ffmpeg' }),
     jsRuntime: tool({ version: '2.9.8', path: '/opt/homebrew/bin/deno', name: 'deno' }),
+    whisper: MISSING,
     ytDlpOutdated: false,
     searched: ['/opt/homebrew/bin', '/usr/bin'],
     ...over,

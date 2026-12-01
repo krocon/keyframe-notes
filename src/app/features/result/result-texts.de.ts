@@ -35,7 +35,9 @@ export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
     failed: 'Das hat nicht geklappt.',
   },
   reasons: {
-    no_subtitles: 'Das Video hat keine Untertitel in seiner eigenen Sprache.',
+    no_subtitles:
+      'Das Video hat keine Untertitel in seiner eigenen Sprache. Mit whisper-cli und einem Modell (Einstellungen: Spracherkennung) erkennt die App den Sprechtext selbst.',
+    no_speech: 'Die Spracherkennung hat im Video keine Sprache gehört.',
     no_transcript: 'Es gibt keinen Sprechtext.',
     no_video: 'Das Video wurde nicht geladen.',
     no_slides: 'Es gibt keine Slides.',

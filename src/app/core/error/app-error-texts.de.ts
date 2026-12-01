@@ -18,6 +18,7 @@ export const APP_ERROR_TEXTS_DE: Translation<AppErrorTexts> = {
   cancelled: 'Abgebrochen.',
   download_failed: 'Das Video konnte nicht geladen werden.',
   subtitles_failed: 'Die Untertitel konnten nicht geladen oder gelesen werden.',
+  transcribe_failed: 'Die Spracherkennung auf diesem Rechner hat nicht funktioniert.',
   slides_failed: 'Die Slides konnten nicht erzeugt werden.',
   manifest_invalid:
     'Die Datei keyframe-notes.json im Ordner ist nicht lesbar. Es wurde nichts verändert.',

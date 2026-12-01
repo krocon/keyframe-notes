@@ -28,9 +28,12 @@ export interface Settings {
     readonly ytDlpPath: string;
     readonly ffmpegPath: string;
     readonly jsRuntimePath: string;
+    readonly whisperPath: string;
   };
   readonly download: { readonly maxHeight: number };
   readonly slides: SlideSettings;
+  /** The model file is only ever set by the file dialog in Rust – shown here, never sent. */
+  readonly whisper: { readonly modelPath: string };
   readonly ai: {
     readonly provider: AiProviderKind;
     readonly model: string;
@@ -52,7 +55,7 @@ export interface SettingsFile {
 /** The defaults of Rust – what the window shows before the settings are read. */
 export const DEFAULT_SETTINGS: Settings = {
   target: { dir: '' },
-  tools: { ytDlpPath: '', ffmpegPath: '', jsRuntimePath: '' },
+  tools: { ytDlpPath: '', ffmpegPath: '', jsRuntimePath: '', whisperPath: '' },
   download: { maxHeight: 1080 },
   slides: {
     changeThreshold: 10,
@@ -61,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
     mergeGrowing: true,
     max: 200,
   },
+  whisper: { modelPath: '' },
   ai: {
     provider: 'off',
     model: 'claude-opus-5-5',

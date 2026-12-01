@@ -34,6 +34,7 @@ Fenster (Angular 22, zoneless)                         Rust (Tauri 2)
 | A5 | Commands nie synchron, blockierende Arbeit in `spawn_blocking` | synchrone Commands laufen in Tauri 2 auf dem Main-Thread und frieren das Fenster ein; Test `commands::command_rules` |
 | A6 | Architekturregeln als Test am Quelltext (`scripts/architecture.test.mjs`) | „kein `invoke()` außerhalb der Fassaden“, „kein `innerHTML`“, „keine Test-Doubles im Produktivcode“ lassen sich billig maschinell prüfen |
 | A7 | Dev-Server auf Port 1421 | Files and Folders nutzt 1420; beide Apps sollen nebeneinander laufen |
+| A9 | Spracherkennung nur mit **whisper.cpp** (`whisper-cli`), Modell über einen Dateidialog in Rust (Design 002) | das Python-Programm `whisper` und `mlx_whisper` laden fehlende Modelle selbst aus dem Netz; whisper.cpp hat keinen Netzcode. Der Modellpfad ist der erste Pfad, den das Fenster nicht setzen kann (`settings::save_from_window`) |
 | A8 | Texte zur Laufzeit aus Katalogen (en = Quelle, de dazu), Sprache des Systems beim Start | Mechanik aus Files and Folders (Design 015); eine Einstellung für die Sprache kommt mit den Einstellungen |
 
 ## Übernommen aus Files and Folders
@@ -153,3 +154,7 @@ jede Fähigkeit ist ein eigener, schmaler Command in `commands.rs`.
 - Die Versionsprüfung läuft in einer eigenen Prozessgruppe mit Zeitlimit (yt-dlp 20 s, sonst 5 s); hängt sie, wird
   die ganze Gruppe beendet. Gelesen werden höchstens 4 KiB, übernommen nur `[0-9A-Za-z.+_-]{1,40}`.
 - Nichts davon wird geloggt.
+- `whisper-cli` (optional) zählt nur, wenn `--version` mit `whisper.cpp version:` antwortet. Es bekommt jeden Wert
+  als eigenes Argument (das Programm kennt weder `--opt=wert` noch `--`), die Tonspur als `.tmp/audio.wav` und
+  schreibt nach `.tmp/whisper.json`; `.tmp/` muss ein echter Ordner sein. Ein Exit-Code 0 gilt nicht als Erfolg –
+  nur die Datei, die sich lesen lässt (höchstens 64 MiB, 200 000 Wörter).

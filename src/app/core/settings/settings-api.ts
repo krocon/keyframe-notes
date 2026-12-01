@@ -16,6 +16,12 @@ export abstract class SettingsApi {
   abstract saveRules(text: string): Promise<void>;
   /** The dialog of the system; `null` when it was cancelled. The choice is remembered. */
   abstract pickTargetDir(): Promise<string | null>;
+  /**
+   * The file dialog of the system for the model of the speech recogniser; `null` when it was
+   * cancelled. Rust remembers the choice – the window cannot set this path any other way.
+   */
+  abstract pickWhisperModel(): Promise<string | null>;
+  abstract clearWhisperModel(): Promise<void>;
   abstract hasKey(): Promise<boolean>;
   abstract setKey(key: string): Promise<void>;
   abstract deleteKey(): Promise<void>;
@@ -52,6 +58,14 @@ export class TauriSettingsApi extends SettingsApi {
 
   pickTargetDir(): Promise<string | null> {
     return call('pick_target_dir');
+  }
+
+  pickWhisperModel(): Promise<string | null> {
+    return call('pick_whisper_model');
+  }
+
+  clearWhisperModel(): Promise<void> {
+    return call('clear_whisper_model');
   }
 
   hasKey(): Promise<boolean> {

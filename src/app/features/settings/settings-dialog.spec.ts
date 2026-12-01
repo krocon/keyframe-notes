@@ -100,6 +100,57 @@ describe('settings', () => {
     expect(closed()).toBe(1);
   });
 
+  it('sets the model of the speech recogniser only through the dialog of the system', async () => {
+    const { fixture, el } = await open();
+    const model = () => el.querySelector('#kn-whisper-model') as HTMLInputElement;
+    expect(model().readOnly).toBe(true);
+    expect(model().value).toBe('');
+    expect(button(el, 'Remove').disabled).toBe(true);
+    button(el, 'Choose…').click();
+    await tick();
+    await fixture.whenStable();
+    // Rust remembered it at once – no "Save" needed
+    expect(model().value).toBe('/models/ggml-base.bin');
+    expect(TestBed.inject(SettingsStore).settings().whisper.modelPath).toBe(
+      '/models/ggml-base.bin',
+    );
+    expect(api.saved).toHaveLength(0);
+    // "Save" sends the program path; whatever it carries as model path does not count
+    type(el.querySelectorAll<HTMLInputElement>('input.wide')[3], '/opt/whisper-cli');
+    button(el, 'Save').click();
+    await tick();
+    await fixture.whenStable();
+    expect(api.saved[0].tools.whisperPath).toBe('/opt/whisper-cli');
+    expect(TestBed.inject(SettingsStore).settings().whisper.modelPath).toBe(
+      '/models/ggml-base.bin',
+    );
+  });
+
+  it('removes the model, keeps it when the dialog is cancelled, and says why a file is refused', async () => {
+    const { fixture, el } = await open();
+    const model = () => el.querySelector('#kn-whisper-model') as HTMLInputElement;
+    button(el, 'Choose…').click();
+    await tick();
+    await fixture.whenStable();
+    api.pickedModel = null; // the user closes the dialog of the system
+    button(el, 'Choose…').click();
+    await tick();
+    await fixture.whenStable();
+    expect(model().value).toBe('/models/ggml-base.bin');
+    api.error = { code: 'invalid_settings', message: 'This is no model file', path: '/x' };
+    button(el, 'Choose…').click();
+    await tick();
+    await fixture.whenStable();
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('This is no model file');
+    expect(model().value).toBe('/models/ggml-base.bin');
+    api.error = null;
+    button(el, 'Remove').click();
+    await tick();
+    await fixture.whenStable();
+    expect(model().value).toBe('');
+    expect(api.file.settings.whisper.modelPath).toBe('');
+  });
+
   it('never shows a stored key, only that there is one, and deletes it on request', async () => {
     api.key = 'sk-geheim';
     const { fixture, el } = await open();

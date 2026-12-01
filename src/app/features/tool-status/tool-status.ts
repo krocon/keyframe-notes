@@ -1,6 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { errorText } from '../../core/error/app-error';
-import { TOOL_KEYS, ToolKey, ToolState, ToolStatus as Status } from '../../core/tools/tools.models';
+import {
+  OPTIONAL_TOOLS,
+  TOOL_KEYS,
+  ToolKey,
+  ToolState,
+  ToolStatus as Status,
+} from '../../core/tools/tools.models';
 import { ToolsStore } from '../../core/tools/tools.store';
 import { TOOL_STATUS_TEXTS } from './tool-status-texts';
 
@@ -29,7 +35,7 @@ const ICONS: Readonly<Record<ToolState, string>> = {
   template: `
     @if (store.ready() && !expanded()) {
       <p class="line" [attr.aria-label]="t.heading">
-        @for (row of rows(); track row.key) {
+        @for (row of lineRows(); track row.key) {
           <span class="item"
             ><i
               class="fa fa-fw"
@@ -121,10 +127,15 @@ export class ToolStatus {
         label: this.label(key, status),
         status,
         icon: ICONS[status.state],
-        stateText: this.stateText(status),
+        stateText: this.stateText(key, status),
       };
     });
   });
+
+  /** The one line: an optional tool is only named when it is there. */
+  protected readonly lineRows = computed(() =>
+    this.rows().filter((r) => !OPTIONAL_TOOLS.includes(r.key) || r.status.state === 'ok'),
+  );
 
   protected readonly missingNames = computed(() =>
     this.store
@@ -144,7 +155,7 @@ export class ToolStatus {
     return key === 'jsRuntime' && status.name ? status.name : this.t.names[key];
   }
 
-  private stateText(status: Status): string {
+  private stateText(key: ToolKey, status: Status): string {
     switch (status.state) {
       case 'ok':
         return status.version ?? '';
@@ -153,7 +164,10 @@ export class ToolStatus {
       case 'failed':
         return this.t.failed;
       case 'missing':
-        return status.configured ? this.t.missingConfigured : this.t.missing;
+        if (status.configured) {
+          return this.t.missingConfigured;
+        }
+        return OPTIONAL_TOOLS.includes(key) ? this.t.optionalMissing : this.t.missing;
     }
   }
 }

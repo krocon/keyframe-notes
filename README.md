@@ -14,7 +14,7 @@ Rust; Tabellen sind [GuiExpert Tables](https://github.com/guiexperttable/mono), 
 
 ## Stand
 
-Der erste Durchstich (Prompt 001) ist umgesetzt:
+Umgesetzt sind der erste Durchstich (Prompt 001) und der Sprechtext per Whisper (002):
 
 - ✅ Liste der Videos: URL und Targetname je Zeile, Prüfung ohne Netz (ungültige URL, doppelter Name, fremder
   Ordner), „Aus Zwischenablage einfügen“, „Namen vorschlagen“
@@ -22,7 +22,10 @@ Der erste Durchstich (Prompt 001) ist umgesetzt:
   Mitschrift – mit Fortschritt, Abbruch und Fortsetzen
 - ✅ Ergebnis im Fenster: Slides als Tabelle, Mitschrift, Sprechtext, Zusammenfassung, Nachbau-Prompt
 - ✅ KI wahlweise: aus (die Anfragen liegen als Dateien bereit), Anthropic-API oder die lokale Claude-CLI
-- ⏳ Noch nicht: Sprechtext ohne Untertitel (Whisper), lokale Videodateien, Slides von Hand aussortieren, Pakete –
+- ✅ Videos ohne Untertitel: Sprechtext lokal mit **whisper.cpp** (`whisper-cli`) und einem Modell des Nutzers –
+  mit Wortzeiten, damit die Mitschrift einen Satz am Seitenwechsel teilt. Bisher nur mit nachgestelltem Programm
+  getestet (auf dem Entwicklungsrechner ist kein `whisper-cli` installiert)
+- ⏳ Noch nicht: lokale Videodateien, Slides von Hand aussortieren, Pakete –
   siehe [`prompts/README.md`](prompts/README.md)
 
 Geprüft auf macOS mit yt-dlp 2026.11.23 und ffmpeg 9.1. Windows und Linux sind nicht gebaut.
@@ -34,7 +37,7 @@ TARGET/<targetname>/
   keyframe-notes.json     Manifest: URL, Titel, Dauer, Stufen mit Zustand, Werkzeugversionen
   video.<ext>             das Video
   subtitles.<spur>.vtt    die Untertitel, wie YouTube sie liefert
-  transcript.json / .md   Sprechtext in Segmenten / in Absätzen mit Zeitstempeln
+  transcript.json / .md   Sprechtext in Segmenten (bei Whisper mit der Zeit jedes Worts) / in Absätzen
   slides/NNNN_hh-mm-ss.jpg, slides/slides.json
   notes.md                je Slide das Bild und der Text bis zum nächsten Slide
   summary.md              Zusammenfassung (KI)
@@ -47,6 +50,8 @@ TARGET/<targetname>/
 - Node ≥ 22.22.3, pnpm 10, Rust stable ≥ 1.93
 - `yt-dlp` und `ffmpeg` (macOS: `brew install yt-dlp ffmpeg`), empfohlen `deno`. Keyframe Notes sucht diese
   Programme nur – es lädt, installiert und aktualisiert sie nie.
+- Optional, für Videos ohne Untertitel: `whisper-cli` aus whisper.cpp (macOS: `brew install whisper-cpp`) und eine
+  Modelldatei `ggml-*.bin`, die man selbst lädt und in den Einstellungen unter „Spracherkennung“ wählt.
 
 ## Befehle
 
