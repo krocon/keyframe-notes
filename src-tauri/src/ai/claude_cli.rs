@@ -7,8 +7,10 @@
 //! - and it is **ended at once** when its first event (`init`) names a tool or an MCP server
 //!   after all – checked on every run, not assumed.
 //!
-//! Text only: no pictures. What it prints is hostile like any output: lines are bounded
-//! and parsed as JSON; only the text of the final `result` event is used.
+//! A request with pictures goes in as one line of `stream-json` (`--input-format stream-json`,
+//! measured with the CLI 2.1.327: `tools` stays empty, the answer is the same `result`); a
+//! request without pictures as plain text. What it prints is hostile like any output: lines
+//! are bounded and parsed as JSON; only the text of the final `result` event is used.
 
 use super::{AiProvider, AiRequest};
 use crate::error::{AppError, AppErrorCode};
@@ -28,8 +30,27 @@ pub struct ClaudeCli {
     pub child_env: Vec<(String, String)>,
 }
 
-/// The arguments: everything that could give the model a tool is switched off.
-pub fn args(system: &str, model: Option<&str>) -> Vec<String> {
+/// What goes to the CLI's stdin: the text – or, with pictures, one user message as a line of
+/// `stream-json` (the pictures first, each with its label, then the text).
+pub fn input(request: &AiRequest) -> Vec<u8> {
+    if request.images.is_empty() {
+        return request.text.as_bytes().to_vec();
+    }
+    let mut content = super::picture_blocks(request);
+    content.push(serde_json::json!({ "type": "text", "text": request.text }));
+    let mut line = serde_json::json!({
+        "type": "user",
+        "message": { "role": "user", "content": content },
+    })
+    .to_string()
+    .into_bytes();
+    line.push(b'\n');
+    line
+}
+
+/// The arguments: everything that could give the model a tool is switched off. `pictures`:
+/// stdin is a line of `stream-json` ([`input`]).
+pub fn args(system: &str, model: Option<&str>, pictures: bool) -> Vec<String> {
     let mut a: Vec<String> = [
         "-p",
         "--tools",
@@ -47,6 +68,10 @@ pub fn args(system: &str, model: Option<&str>) -> Vec<String> {
     .map(|s| s.to_string())
     .collect();
     a.push(system.to_string());
+    if pictures {
+        a.push("--input-format".into());
+        a.push("stream-json".into());
+    }
     if let Some(m) = model.filter(|m| crate::settings::valid_model(m)) {
         a.push("--model".into());
         a.push(m.to_string());
@@ -105,7 +130,7 @@ impl AiProvider for ClaudeCli {
     }
 
     fn takes_images(&self) -> bool {
-        false
+        true
     }
 
     fn complete(&self, request: &AiRequest, cancel: &Cancel) -> Result<String, AppError> {
@@ -113,7 +138,12 @@ impl AiProvider for ClaudeCli {
         // an empty folder of its own: nothing to read, nothing to find
         let dir = std::env::temp_dir().join(format!("keyframe-notes-{}", new_marker()));
         std::fs::create_dir(&dir).map_err(|e| AppError::from_io(&e, &dir))?;
-        let args = args(&request.system, self.model.as_deref());
+        let args = args(
+            &request.system,
+            self.model.as_deref(),
+            !request.images.is_empty(),
+        );
+        let stdin = input(request);
         // ends the CLI alone – the job goes on and reports the error
         let step = cancel.child();
         let mut lines = Lines::new(MAX_LINE);
@@ -138,7 +168,7 @@ impl AiProvider for ClaudeCli {
                 args: &args,
                 cwd: &dir,
                 env: &self.child_env,
-                stdin: Some(request.text.as_bytes()),
+                stdin: Some(&stdin),
                 timeout: Some(TIMEOUT),
             },
             &step,
@@ -182,7 +212,7 @@ mod tests {
 
     #[test]
     fn everything_that_could_give_the_model_a_tool_is_off() {
-        let a = args("Du bist ein Textwerkzeug.", Some("claude-opus-5-5"));
+        let a = args("Du bist ein Textwerkzeug.", Some("claude-opus-5-5"), false);
         assert_eq!(
             a,
             [
@@ -211,9 +241,38 @@ mod tests {
         ] {
             assert!(!a.iter().any(|x| x == never), "{never}");
         }
-        assert_eq!(args("s", None).len(), 12);
+        assert_eq!(args("s", None, false).len(), 12);
+        // with pictures the request goes in as one line of stream-json
+        let a = args("s", Some("claude-opus-5-5"), true);
+        let at = a.iter().position(|x| x == "--input-format").unwrap();
+        assert_eq!(a[at + 1], "stream-json");
+        assert!(a.contains(&"--tools".to_string()), "still no tools");
+        let plain = AiRequest {
+            text: "nur Text".into(),
+            ..AiRequest::default()
+        };
+        assert_eq!(input(&plain), b"nur Text");
+        let pictures = AiRequest {
+            text: "die Frage".into(),
+            images: vec![vec![0xff, 0xd8], vec![0xff, 0xd9]],
+            image_labels: vec!["Slide 3".into(), "Slide 7".into()],
+            ..AiRequest::default()
+        };
+        let line = input(&pictures);
+        assert_eq!(line.iter().filter(|b| **b == b'\n').count(), 1, "one line");
+        let v: Value = serde_json::from_slice(&line).unwrap();
+        assert_eq!(v["type"], "user");
+        let content = v["message"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 5, "label, picture, label, picture, text");
         assert_eq!(
-            args("s", Some("--dangerously-skip-permissions")).len(),
+            content[0],
+            serde_json::json!({ "type": "text", "text": "Slide 3" })
+        );
+        assert_eq!(content[1]["source"]["media_type"], "image/jpeg");
+        assert_eq!(content[1]["source"]["data"], "/9g=");
+        assert_eq!(content[4]["text"], "die Frage");
+        assert_eq!(
+            args("s", Some("--dangerously-skip-permissions"), false).len(),
             12,
             "a model that is no model id is dropped"
         );
@@ -285,8 +344,8 @@ mod tests {
             AiRequest {
                 system: "System".into(),
                 text: "Die Anfrage\nmit zwei Zeilen".into(),
-                images: vec![],
                 max_tokens: 100,
+                ..AiRequest::default()
             }
         }
 
@@ -319,7 +378,7 @@ printf '%s\\n' '{{\"type\":\"result\",\"is_error\":false,\"result\":\"## Kernaus
                 "0"
             );
             assert!(!std::path::Path::new(cwd.trim()).exists());
-            assert_eq!((c.id(), c.takes_images()), ("claudeCli", false));
+            assert_eq!((c.id(), c.takes_images()), ("claudeCli", true));
         }
 
         #[test]

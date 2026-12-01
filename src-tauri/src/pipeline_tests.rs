@@ -341,7 +341,8 @@ fn a_run_writes_every_artefact() {
             "summary.md",
             "transcript.json",
             "transcript.md",
-            "video.webm"
+            "video.webm",
+            "visual-style.md"
         ],
         "no temp folder, no half files"
     );
@@ -372,11 +373,52 @@ fn a_run_writes_every_artefact() {
             "slide-01.jpg",
             "slide-02.jpg",
             "slide-03.jpg",
-            "summary.request.md"
+            "slide-review.request.md",
+            "style-01.jpg",
+            "style-02.jpg",
+            "style-03.jpg",
+            "summary.request.md",
+            "visual-style.request.md"
         ]
     );
+    // the two stages that look at pictures
+    assert_eq!(
+        std::fs::read_to_string(dir.join("visual-style.md")).unwrap(),
+        crate::ai::FIXED_STYLE
+    );
     let m = f.manifest("probe video ü");
-    assert_eq!(states(&m), [StageState::Done; 7]);
+    let review = m.stage(StageId::SlideReview);
+    assert_eq!(
+        (&review.extra["count"], &review.extra["reviewed"]),
+        (&json!(3), &json!(3))
+    );
+    assert_eq!(
+        review.extra["slidesAt"].as_str(),
+        m.stage(StageId::Slides).at.as_deref(),
+        "a review belongs to one detection of the slides"
+    );
+    assert_eq!(m.stage(StageId::VisualStyle).extra["images"], 3);
+    {
+        let pictures = provider.asked_pictures.lock().unwrap();
+        assert_eq!(pictures.len(), 2);
+        // the review sees the small picture of every slide, each with its number in front
+        assert_eq!(pictures[0].purpose, crate::ai::Purpose::SlideReview);
+        assert_eq!(pictures[0].image_labels, ["Slide 1", "Slide 2", "Slide 3"]);
+        assert!(
+            String::from_utf8_lossy(&pictures[0].images[1])
+                .ends_with("/slides/thumbs/0002_00-00-03.jpg")
+        );
+        // the visual style is described from larger pictures
+        assert_eq!(pictures[1].purpose, crate::ai::Purpose::VisualStyle);
+        assert_eq!(pictures[1].images.len(), 3);
+        assert!(String::from_utf8_lossy(&pictures[1].images[0]).ends_with("/style-01.jpg"));
+    }
+    let request = std::fs::read_to_string(dir.join("ai/slide-review.request.md")).unwrap();
+    assert!(request.ends_with(
+        "# Pictures\n\n- slides/thumbs/0001_00-00-00.jpg\n- slides/thumbs/0002_00-00-03.jpg\n- slides/thumbs/0003_00-00-06.jpg\n"
+    ));
+    let m = f.manifest("probe video ü");
+    assert_eq!(states(&m), [StageState::Done; 9]);
     assert_eq!(m.source.url, URL);
     assert_eq!(m.source.video_id, "abc123");
     assert_eq!(
@@ -431,7 +473,7 @@ fn a_run_writes_every_artefact() {
     assert_eq!(asked.len(), 2);
     assert!(asked[0].images.is_empty());
     assert_eq!(asked[1].images.len(), 3);
-    assert!(asked[1].images[0].starts_with(b"JPEG .tmp/ai-slide-01.jpg"));
+    assert!(String::from_utf8_lossy(&asked[1].images[0]).ends_with("/slide-01.jpg"));
     let request = std::fs::read_to_string(dir.join("ai/remake.request.md")).unwrap();
     assert!(request.contains("[00:00] Willkommen zu diesem Probevideo"));
     assert!(
@@ -446,8 +488,8 @@ fn a_run_writes_every_artefact() {
     let ff = f.calls("ff-calls.log");
     assert_eq!(
         ff.len(),
-        1 + 3 + 3 + 3,
-        "analysis, three frames with their previews, three pictures for the AI"
+        1 + 3 + 3 + 3 + 3,
+        "analysis, three frames with their previews, three pictures each for the visual style and the remake prompt"
     );
     assert!(ff[0].contains("-i video.webm") && ff[0].ends_with("pipe:1"));
     // the first page stands from 0 s to 2.5 s: its picture is the frame before the last one
@@ -507,7 +549,7 @@ fn a_second_start_skips_what_is_done() {
     );
     assert_eq!(
         seen.stages.lock().unwrap().len(),
-        7,
+        9,
         "every stage is reported as done"
     );
     // other slide parameters: only the slides (and what follows from them) are made again
@@ -539,7 +581,16 @@ fn without_a_provider_only_the_requests_are_written() {
     assert_eq!(m.stage(StageId::Summary).extra["provider"], "off");
     assert_eq!(
         files(&dir.join("ai")),
-        ["remake.request.md", "summary.request.md"]
+        [
+            "remake.request.md",
+            "slide-review.request.md",
+            "style-01.jpg",
+            "style-02.jpg",
+            "style-03.jpg",
+            "summary.request.md",
+            "visual-style.request.md"
+        ],
+        "the requests – and the pictures a request about pictures needs"
     );
     assert!(!dir.join("summary.md").exists() && !dir.join("remake-prompt.md").exists());
     let request = std::fs::read_to_string(dir.join("ai/remake.request.md")).unwrap();
@@ -556,7 +607,26 @@ fn without_a_provider_only_the_requests_are_written() {
     });
     let (r, _) = f.run(&f.env(Some(text_only)), "v");
     assert_eq!(r.unwrap(), None);
-    assert_eq!(states(&f.manifest("v")), [StageState::Done; 7]);
+    let m = f.manifest("v");
+    assert_eq!(
+        states(&m),
+        [
+            StageState::Done,
+            StageState::Done,
+            StageState::Done,
+            StageState::Done,
+            StageState::Done,
+            // this provider takes no pictures: the two stages that are about pictures say so
+            StageState::Skipped,
+            StageState::Done,
+            StageState::Skipped,
+            StageState::Done
+        ]
+    );
+    assert_eq!(
+        m.stage(StageId::SlideReview).reason.as_deref(),
+        Some("no_images")
+    );
     assert_eq!(f.calls("ff-calls.log").len(), calls);
     let remake = std::fs::read_to_string(dir.join("remake-prompt.md")).unwrap();
     assert!(remake.contains("## 5. Bildsprache\n\nNicht analysiert:"));
@@ -584,7 +654,10 @@ fn no_subtitles_means_no_transcript_and_no_ai() {
             StageState::Missing,
             StageState::Done,
             StageState::Done,
+            // the two stages that look at pictures need no transcript
+            StageState::Done,
             StageState::Skipped,
+            StageState::Done,
             StageState::Skipped
         ]
     );
@@ -633,7 +706,7 @@ fn without_subtitles_the_speech_is_recognised_on_this_machine() {
     assert_eq!(r.unwrap(), None);
     let dir = f.dir("v");
     let m = f.manifest("v");
-    assert_eq!(states(&m), [StageState::Done; 7]);
+    assert_eq!(states(&m), [StageState::Done; 9]);
     let t = m.stage(StageId::Transcript);
     assert_eq!(t.extra["source"], "whisper");
     assert_eq!(t.extra["track"], "de");
@@ -1156,6 +1229,8 @@ fn a_video_file_of_this_machine_becomes_a_folder_without_the_network() {
             StageState::Done,
             StageState::Done,
             StageState::NeedsAi,
+            StageState::NeedsAi,
+            StageState::NeedsAi,
             StageState::NeedsAi
         ]
     );
@@ -1504,6 +1579,252 @@ fn a_slides_file_that_names_a_slide_twice_counts_it_once() {
     assert_eq!(slides.iter().map(|s| s.n).collect::<Vec<_>>(), [1, 2, 3]);
 }
 
+const REVIEW: &str = r#"{"slides":[{"n":1,"kind":"speaker","key":false},{"n":2,"kind":"slide","key":true},{"n":3,"kind":"title","key":false}]}"#;
+
+#[test]
+fn the_review_marks_the_slides_and_its_key_slides_are_the_pictures_for_the_ai() {
+    use crate::slides::SlideKind;
+    let f = Fixture::new();
+    let t = f.target.to_string_lossy().into_owned();
+    let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
+    *provider.review.lock().unwrap() = Ok(REVIEW.into());
+    let (r, _) = f.run(&f.env(Some(provider.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    let dir = f.dir("v");
+    let slides = read_slides(&dir).unwrap();
+    assert_eq!(
+        slides.iter().map(|s| (s.kind, s.key)).collect::<Vec<_>>(),
+        [
+            (Some(SlideKind::Speaker), false),
+            (Some(SlideKind::Slide), true),
+            (Some(SlideKind::Title), false)
+        ]
+    );
+    assert!(
+        slides.iter().all(|s| !s.excluded),
+        "the AI sorts nothing out"
+    );
+    let json = std::fs::read_to_string(dir.join("slides/slides.json")).unwrap();
+    assert_eq!(json.matches("\"kind\": \"speaker\"").count(), 1);
+    assert_eq!(json.matches("\"key\": true").count(), 1);
+    let review = f.manifest("v").stage(StageId::SlideReview).clone();
+    assert_eq!(
+        (
+            &review.extra["judged"],
+            &review.extra["key"],
+            &review.extra["speakers"]
+        ),
+        (&json!(3), &json!(1), &json!(1))
+    );
+    // what is described and rebuilt is shown by the key slide – not by the speaker
+    assert_eq!(
+        provider.asked_pictures.lock().unwrap()[1].image_labels,
+        ["Slide 2"]
+    );
+    assert_eq!(provider.asked.lock().unwrap()[1].images.len(), 1);
+    let ai = files(&dir.join("ai"));
+    assert!(ai.contains(&"style-01.jpg".to_string()) && !ai.contains(&"style-02.jpg".to_string()));
+    assert!(ai.contains(&"slide-01.jpg".to_string()) && !ai.contains(&"slide-02.jpg".to_string()));
+
+    // a second start asks nobody
+    let nobody = fixed(vec![]);
+    let (r, _) = f.run(&f.env(Some(nobody.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    assert!(nobody.asked.lock().unwrap().is_empty());
+    assert!(nobody.asked_pictures.lock().unwrap().is_empty());
+
+    // the key slide is sorted out by hand: what was written from the pictures is old – the
+    // review and the summary are not (review 004 #2)
+    crate::edit::set_slides_excluded(&t, "v", &[2], true).unwrap();
+    let again = fixed(vec![Ok(ANALYSIS.into())]);
+    let (r, _) = f.run(&f.env(Some(again.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(again.asked.lock().unwrap().len(), 1, "the remake prompt");
+    {
+        let pictures = again.asked_pictures.lock().unwrap();
+        assert_eq!(pictures.len(), 1, "the visual style – not the review");
+        assert_eq!(
+            pictures[0].image_labels,
+            ["Slide 3"],
+            "no key slide is left: a page that is no speaker picture"
+        );
+    }
+    let m = f.manifest("v");
+    assert_eq!(m.stage(StageId::RemakePrompt).extra["excluded"], json!([2]));
+    assert_eq!(m.stage(StageId::VisualStyle).extra["excluded"], json!([2]));
+    assert!(
+        std::fs::read_to_string(dir.join("remake-prompt.md"))
+            .unwrap()
+            .contains("- Slides: 2\n")
+    );
+    // and once more: nothing is old
+    let nobody = fixed(vec![]);
+    let (r, _) = f.run(&f.env(Some(nobody.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    assert!(nobody.asked.lock().unwrap().is_empty());
+    assert!(nobody.asked_pictures.lock().unwrap().is_empty());
+
+    // the slides are detected again: other pictures – the review is asked again
+    let fresh = fixed(vec![Ok(ANALYSIS.into())]);
+    let mut env = f.env(Some(fresh.clone()));
+    env.slides.min_dwell_seconds = 1.0;
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    let pictures = fresh.asked_pictures.lock().unwrap();
+    assert_eq!(pictures[0].purpose, crate::ai::Purpose::SlideReview);
+    assert_eq!(
+        pictures[0].images.len(),
+        3,
+        "every slide again – none is sorted out now"
+    );
+    assert!(
+        read_slides(&dir).unwrap().iter().all(|s| s.kind.is_none()),
+        "the new review judged nothing – the old marks are gone with the old slides"
+    );
+}
+
+#[test]
+fn an_answer_of_the_review_that_is_not_what_was_asked_for_fails_that_stage_only() {
+    for bad in [
+        "Sure! Slide 1 shows the speaker.",
+        r#"{"slides":[{"n":99,"kind":"slide"}]}"#,
+        r#"{"slides":[{"n":1,"kind":"slide","exclude":true}]}"#,
+    ] {
+        let f = Fixture::new();
+        let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
+        *provider.review.lock().unwrap() = Ok(bad.into());
+        let (r, _) = f.run(&f.env(Some(provider)), "v");
+        assert_eq!(r.unwrap().unwrap().code, AppErrorCode::AiFailed, "{bad}");
+        let m = f.manifest("v");
+        let review = m.stage(StageId::SlideReview);
+        assert_eq!(
+            (review.state, review.error.as_deref()),
+            (StageState::Failed, Some("ai_failed"))
+        );
+        // nothing of the answer reached the slides, and everything else ran
+        let slides = read_slides(&f.dir("v")).unwrap();
+        assert!(
+            slides
+                .iter()
+                .all(|s| s.kind.is_none() && !s.key && !s.excluded)
+        );
+        for id in [
+            StageId::Summary,
+            StageId::VisualStyle,
+            StageId::RemakePrompt,
+        ] {
+            assert_eq!(m.stage(id).state, StageState::Done, "{id:?}");
+        }
+    }
+    // the provider declines: the stage says so
+    let f = Fixture::new();
+    let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
+    *provider.style.lock().unwrap() = Err(AppError::new(AppErrorCode::AiRefused, "declined", None));
+    let (r, _) = f.run(&f.env(Some(provider)), "v");
+    assert_eq!(r.unwrap().unwrap().code, AppErrorCode::AiRefused);
+    assert!(!f.dir("v").join("visual-style.md").exists());
+    // a visual style without the headings asked for is no visual style
+    let f = Fixture::new();
+    let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
+    *provider.style.lock().unwrap() = Ok("Die Seiten sind dunkel.".into());
+    let (r, _) = f.run(&f.env(Some(provider)), "v");
+    assert_eq!(
+        r.unwrap().unwrap().message,
+        "The answer does not have the sections asked for"
+    );
+}
+
+#[test]
+fn without_pictures_the_two_stages_say_why_and_an_edited_visual_style_stays() {
+    let f = Fixture::new();
+    let t = f.target.to_string_lossy().into_owned();
+    let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
+    let mut env = f.env(Some(provider.clone()));
+    env.ai_images = false;
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    let m = f.manifest("v");
+    for id in [StageId::SlideReview, StageId::VisualStyle] {
+        let s = m.stage(id);
+        assert_eq!(
+            (s.state, s.reason.as_deref()),
+            (StageState::Skipped, Some("images_off")),
+            "{id:?}"
+        );
+    }
+    assert!(provider.asked_pictures.lock().unwrap().is_empty());
+    assert!(provider.asked.lock().unwrap()[1].images.is_empty());
+    // the user writes the visual style by hand …
+    crate::edit::save_artefact(
+        &t,
+        "v",
+        crate::result::ArtefactKind::VisualStyle,
+        "## Seitentypen\n\nMeine Worte.\n",
+    )
+    .unwrap();
+    // … and switches the pictures on: the review runs, the text of the user stays
+    let provider = fixed(vec![]);
+    let (r, _) = f.run(&f.env(Some(provider.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    {
+        let pictures = provider.asked_pictures.lock().unwrap();
+        assert_eq!(pictures.len(), 1);
+        assert_eq!(pictures[0].purpose, crate::ai::Purpose::SlideReview);
+    }
+    assert_eq!(
+        std::fs::read_to_string(f.dir("v").join("visual-style.md")).unwrap(),
+        "## Seitentypen\n\nMeine Worte.\n"
+    );
+    assert_eq!(
+        f.manifest("v").stage(StageId::VisualStyle).extra["provider"],
+        "manual"
+    );
+}
+
+#[test]
+fn the_pictures_for_the_ai_are_key_slides_or_spread_and_no_speaker_while_there_is_more() {
+    use crate::slides::SlideKind;
+    let slide = |n: usize, kind: Option<SlideKind>, key: bool| SlideInfo {
+        n,
+        time: n as f64,
+        pick_time: n as f64,
+        stand_seconds: 1.0,
+        file: slides::file_name(n, n as f64),
+        hash: String::new(),
+        excluded: false,
+        kind,
+        key,
+    };
+    let numbers = |s: Vec<SlideInfo>| s.iter().map(|s| s.n).collect::<Vec<_>>();
+    // nobody judged them: spread over the video
+    let plain: Vec<SlideInfo> = (1..=20).map(|n| slide(n, None, false)).collect();
+    assert_eq!(numbers(picture_slides(&plain, 4)), [1, 7, 13, 20]);
+    assert_eq!(numbers(picture_slides(&plain[..3], 8)), [1, 2, 3]);
+    // key slides win, in their order – at most as many as asked for
+    let mut judged = plain.clone();
+    for n in [3, 9, 12] {
+        judged[n - 1].key = true;
+        judged[n - 1].kind = Some(SlideKind::Slide);
+    }
+    assert_eq!(numbers(picture_slides(&judged, 8)), [3, 9, 12]);
+    assert_eq!(numbers(picture_slides(&judged, 2)), [3, 12]);
+    // no key slide: any page – but not the speaker
+    let mixed = vec![
+        slide(1, Some(SlideKind::Speaker), false),
+        slide(2, Some(SlideKind::Slide), false),
+        slide(3, Some(SlideKind::Speaker), true),
+        slide(4, Some(SlideKind::Other), false),
+    ];
+    assert_eq!(numbers(picture_slides(&mixed, 8)), [2, 4]);
+    // only speaker pictures: better those than nothing
+    let speakers = vec![
+        slide(1, Some(SlideKind::Speaker), false),
+        slide(2, Some(SlideKind::Speaker), false),
+    ];
+    assert_eq!(numbers(picture_slides(&speakers, 8)), [1, 2]);
+    assert!(picture_slides(&[], 8).is_empty());
+}
+
 #[test]
 fn a_foreign_folder_is_never_touched() {
     let f = Fixture::new();
@@ -1653,7 +1974,10 @@ fn a_failed_stage_does_not_stop_the_stages_that_do_not_need_it() {
             StageState::Done,
             StageState::Skipped,
             StageState::Skipped,
+            // no slides: nothing to look at
+            StageState::Skipped,
             StageState::NeedsAi,
+            StageState::Skipped,
             StageState::NeedsAi
         ]
     );
@@ -1684,7 +2008,7 @@ fn a_failed_stage_does_not_stop_the_stages_that_do_not_need_it() {
         r.unwrap().unwrap().message,
         "ERROR: [youtube] abc123: Video unavailable"
     );
-    assert_eq!(states(&g.manifest("v"))[1..], [StageState::Skipped; 6]);
+    assert_eq!(states(&g.manifest("v"))[1..], [StageState::Skipped; 8]);
     // ffmpeg fails while looking at the video
     let h = Fixture::new();
     h.flag("analysis-fail", true);
@@ -1754,7 +2078,7 @@ fn errors_and_bad_answers_of_the_ai() {
     let (r, _) = f.run(&f.env(Some(last.clone())), "v");
     assert_eq!(r.unwrap(), None);
     assert_eq!(last.asked.lock().unwrap().len(), 1);
-    assert_eq!(states(&f.manifest("v")), [StageState::Done; 7]);
+    assert_eq!(states(&f.manifest("v")), [StageState::Done; 9]);
 }
 
 /// Review 001 #5: switching the provider off must not throw away what an AI already wrote.
@@ -1769,7 +2093,7 @@ fn a_finished_ai_text_survives_a_run_without_a_provider() {
     let before = std::fs::read(f.dir("v").join("remake-prompt.md")).unwrap();
     let (r, _) = f.run(&f.env(None), "v");
     assert_eq!(r.unwrap(), None);
-    assert_eq!(states(&f.manifest("v")), [StageState::Done; 7]);
+    assert_eq!(states(&f.manifest("v")), [StageState::Done; 9]);
     assert_eq!(
         f.manifest("v").stage(StageId::Summary).extra["provider"],
         "fixed"

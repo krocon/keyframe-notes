@@ -26,18 +26,24 @@ pub enum StageId {
     Transcript,
     Slides,
     Notes,
+    /// An AI looks at every slide: what it is, and which pages show how the video is made.
+    SlideReview,
     Summary,
+    /// An AI describes the visual style from the key slides (`visual-style.md`).
+    VisualStyle,
     RemakePrompt,
 }
 
 impl StageId {
-    pub const ALL: [StageId; 7] = [
+    pub const ALL: [StageId; 9] = [
         StageId::Probe,
         StageId::Download,
         StageId::Transcript,
         StageId::Slides,
         StageId::Notes,
+        StageId::SlideReview,
         StageId::Summary,
+        StageId::VisualStyle,
         StageId::RemakePrompt,
     ];
 }
@@ -122,7 +128,9 @@ pub struct Stages {
     pub transcript: StageRecord,
     pub slides: StageRecord,
     pub notes: StageRecord,
+    pub slide_review: StageRecord,
     pub summary: StageRecord,
+    pub visual_style: StageRecord,
     pub remake_prompt: StageRecord,
 }
 
@@ -195,7 +203,9 @@ impl Manifest {
             StageId::Transcript => &self.stages.transcript,
             StageId::Slides => &self.stages.slides,
             StageId::Notes => &self.stages.notes,
+            StageId::SlideReview => &self.stages.slide_review,
             StageId::Summary => &self.stages.summary,
+            StageId::VisualStyle => &self.stages.visual_style,
             StageId::RemakePrompt => &self.stages.remake_prompt,
         }
     }
@@ -207,7 +217,9 @@ impl Manifest {
             StageId::Transcript => &mut self.stages.transcript,
             StageId::Slides => &mut self.stages.slides,
             StageId::Notes => &mut self.stages.notes,
+            StageId::SlideReview => &mut self.stages.slide_review,
             StageId::Summary => &mut self.stages.summary,
+            StageId::VisualStyle => &mut self.stages.visual_style,
             StageId::RemakePrompt => &mut self.stages.remake_prompt,
         };
         *slot = record;

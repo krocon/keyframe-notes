@@ -69,11 +69,14 @@ pub fn stage_of(kind: ArtefactKind) -> Option<StageId> {
     match kind {
         ArtefactKind::Notes => Some(StageId::Notes),
         ArtefactKind::Summary => Some(StageId::Summary),
+        ArtefactKind::VisualStyle => Some(StageId::VisualStyle),
         ArtefactKind::RemakePrompt => Some(StageId::RemakePrompt),
         // derived from `transcript.json`, or a request we wrote ourselves
-        ArtefactKind::Transcript | ArtefactKind::SummaryRequest | ArtefactKind::RemakeRequest => {
-            None
-        }
+        ArtefactKind::Transcript
+        | ArtefactKind::SummaryRequest
+        | ArtefactKind::RemakeRequest
+        | ArtefactKind::SlideReviewRequest
+        | ArtefactKind::VisualStyleRequest => None,
     }
 }
 

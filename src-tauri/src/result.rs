@@ -32,19 +32,25 @@ pub enum ArtefactKind {
     Notes,
     Transcript,
     Summary,
+    VisualStyle,
     RemakePrompt,
     SummaryRequest,
     RemakeRequest,
+    SlideReviewRequest,
+    VisualStyleRequest,
 }
 
 impl ArtefactKind {
-    pub const ALL: [ArtefactKind; 6] = [
+    pub const ALL: [ArtefactKind; 9] = [
         ArtefactKind::Notes,
         ArtefactKind::Transcript,
         ArtefactKind::Summary,
+        ArtefactKind::VisualStyle,
         ArtefactKind::RemakePrompt,
         ArtefactKind::SummaryRequest,
         ArtefactKind::RemakeRequest,
+        ArtefactKind::SlideReviewRequest,
+        ArtefactKind::VisualStyleRequest,
     ];
 
     /// The fixed place of the file inside the folder of a video.
@@ -53,9 +59,12 @@ impl ArtefactKind {
             ArtefactKind::Notes => dir.join("notes.md"),
             ArtefactKind::Transcript => dir.join("transcript.md"),
             ArtefactKind::Summary => dir.join("summary.md"),
+            ArtefactKind::VisualStyle => dir.join("visual-style.md"),
             ArtefactKind::RemakePrompt => dir.join("remake-prompt.md"),
             ArtefactKind::SummaryRequest => dir.join("ai").join("summary.request.md"),
             ArtefactKind::RemakeRequest => dir.join("ai").join("remake.request.md"),
+            ArtefactKind::SlideReviewRequest => dir.join("ai").join("slide-review.request.md"),
+            ArtefactKind::VisualStyleRequest => dir.join("ai").join("visual-style.request.md"),
         }
     }
 }
@@ -86,6 +95,11 @@ pub struct SlideView {
     pub text: String,
     /// The user sorted the slide out.
     pub excluded: bool,
+    /// What an AI says the picture shows (`slide`, `title`, `speaker`, `other`), if it looked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<crate::slides::SlideKind>,
+    /// One of the pages that show best how the video is made.
+    pub key: bool,
 }
 
 /// Keep in sync with `VideoResult` in `src/app/core/results/results.models.ts`.
@@ -285,6 +299,8 @@ pub fn load_result(
             thumb_url: image_url(preview),
             text: text_of.remove(&s.n).unwrap_or_default(),
             excluded: s.excluded,
+            kind: s.kind,
+            key: s.key,
         })
         .collect();
     let stages = StageId::ALL
@@ -427,7 +443,7 @@ mod tests {
             ("v ü", URL, "Ein Probe-Video | mit Strich")
         );
         assert_eq!(r.duration_seconds, 9.0);
-        assert_eq!(r.stages.len(), 7);
+        assert_eq!(r.stages.len(), 9);
         assert!(r.stages.values().all(|s| s.state == StageState::Done));
         assert_eq!(r.artefacts, ArtefactKind::ALL);
         let n = r.numbers.as_ref().unwrap();
@@ -491,7 +507,8 @@ mod tests {
         assert_eq!(json["stages"]["remakePrompt"]["state"], "done");
         assert_eq!(json["slides"][0]["standSeconds"], 3.0);
         assert_eq!(json["numbers"]["wordsPerMinute"], 160.0);
-        assert_eq!(json["artefacts"][3], "remakePrompt");
+        assert_eq!(json["artefacts"][3], "visualStyle");
+        assert_eq!(json["artefacts"][4], "remakePrompt");
     }
 
     #[test]

@@ -14,7 +14,6 @@ use crate::error::{AppError, AppErrorCode};
 use crate::proc::{Cancel, cancelled};
 use crate::secrets::Secret;
 use crate::text::clean_line;
-use base64::Engine;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -46,17 +45,7 @@ fn takes_fallbacks(model: &str) -> bool {
 
 /// The body of the request.
 pub fn body(request: &AiRequest, model: &str, fallbacks: bool) -> Value {
-    let mut content: Vec<Value> = request
-        .images
-        .iter()
-        .map(|jpeg| {
-            json!({ "type": "image", "source": {
-                "type": "base64",
-                "media_type": "image/jpeg",
-                "data": base64::engine::general_purpose::STANDARD.encode(jpeg),
-            }})
-        })
-        .collect();
+    let mut content = super::picture_blocks(request);
     content.push(json!({ "type": "text", "text": request.text }));
     let mut b = json!({
         "model": model,
@@ -296,6 +285,7 @@ mod tests {
             text: "Text mit Ümlaut".into(),
             images: (0..images).map(|i| vec![0xff, 0xd8, i as u8]).collect(),
             max_tokens: 16_000,
+            ..AiRequest::default()
         }
     }
 

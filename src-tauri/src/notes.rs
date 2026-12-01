@@ -152,6 +152,8 @@ mod tests {
             file: crate::slides::file_name(n, time),
             hash: "0".repeat(16),
             excluded: false,
+            kind: None,
+            key: false,
         }
     }
 

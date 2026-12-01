@@ -396,6 +396,31 @@ pub fn numbers_of(m: &Manifest, transcript: Option<&Transcript>, slides: &[Slide
     )
 }
 
+/// The slides whose pictures go to an AI that describes how the video looks: the key slides
+/// of the review (`slideReview`) when there are any, else slides spread over the video –
+/// and no speaker picture as long as there is anything else. At most `count`, in their order.
+/// `slides` are the slides that are not sorted out.
+pub fn picture_slides(slides: &[SlideInfo], count: usize) -> Vec<SlideInfo> {
+    let not_speaker = |s: &&SlideInfo| s.kind != Some(slides::SlideKind::Speaker);
+    let keys: Vec<&SlideInfo> = slides
+        .iter()
+        .filter(|s| s.key)
+        .filter(not_speaker)
+        .collect();
+    let pages: Vec<&SlideInfo> = slides.iter().filter(not_speaker).collect();
+    let pool = if !keys.is_empty() {
+        keys
+    } else if !pages.is_empty() {
+        pages
+    } else {
+        slides.iter().collect()
+    };
+    spread(pool.len(), count)
+        .into_iter()
+        .map(|i| pool[i].clone())
+        .collect()
+}
+
 /// Up to `count` indices spread evenly over `0..len`.
 pub fn spread(len: usize, count: usize) -> Vec<usize> {
     if len == 0 || count == 0 {
@@ -1305,62 +1330,286 @@ impl Work<'_> {
 
     // ---- AI ----
 
-    /// Up to eight slides, scaled down, as `ai/slide-NN.jpg` – and their bytes.
-    fn ai_images(&self, slides: &[SlideInfo]) -> Result<(Vec<String>, Vec<Vec<u8>>), AppError> {
+    /// The slides `chosen`, scaled down for an AI, as `ai/<prefix>-NN.jpg` – and their bytes.
+    /// The pictures of an earlier request with this prefix are removed first.
+    fn ai_images(
+        &self,
+        chosen: &[SlideInfo],
+        prefix: &str,
+    ) -> Result<(Vec<String>, Vec<Vec<u8>>), AppError> {
         let ai = self.dir.join("ai");
         real_dir_or_absent(&ai).map_err(|e| io(&e, &ai))?;
-        // the pictures of an earlier run are not part of this request
         if let Ok(entries) = std::fs::read_dir(&ai) {
             for e in entries.filter_map(Result::ok) {
                 let name = e.file_name().to_string_lossy().into_owned();
-                if name.starts_with("slide-") && name.ends_with(".jpg") {
+                if name.starts_with(&format!("{prefix}-")) && name.ends_with(".jpg") {
                     let _ = std::fs::remove_file(e.path());
                 }
             }
         }
-        let tmp = self.dir.join(TMP);
-        std::fs::create_dir_all(&tmp).map_err(|e| io(&e, &tmp))?;
-        let (mut names, mut images) = (Vec::new(), Vec::new());
-        for (n, i) in spread(slides.len(), request::MAX_IMAGES)
-            .into_iter()
-            .enumerate()
-        {
-            let source = self.dir.join("slides").join(&slides[i].file);
-            if !is_plain_file(&source) {
-                return Err(failed(
-                    AppErrorCode::SlidesFailed,
-                    "A slide is no plain file",
-                    Some(&source),
-                ));
+        let (work, work_dir) = self.fresh_work_dir()?;
+        let result = (|| {
+            let (mut names, mut images) = (Vec::new(), Vec::new());
+            for (n, slide) in chosen.iter().enumerate() {
+                let source = self.dir.join("slides").join(&slide.file);
+                if !is_plain_file(&source) {
+                    return Err(failed(
+                        AppErrorCode::SlidesFailed,
+                        "A slide is no plain file",
+                        Some(&source),
+                    ));
+                }
+                let name = format!("{prefix}-{:02}.jpg", n + 1);
+                let out = format!("{work}/{name}");
+                let args =
+                    ffmpeg::scaled_args(&format!("slides/{}", slide.file), AI_IMAGE_EDGE, &out);
+                let done = self.run_program(
+                    &self.env.programs.ffmpeg,
+                    &args,
+                    Some(FRAME_TIMEOUT),
+                    &mut |_| {},
+                )?;
+                let bytes = if done.success {
+                    read_text(&self.dir.join(&out), MAX_AI_IMAGE_BYTES)?
+                } else {
+                    None
+                };
+                let Some(bytes) = bytes else {
+                    return Err(failed(
+                        AppErrorCode::SlidesFailed,
+                        ytdlp::error_text(&done.stderr),
+                        None,
+                    ));
+                };
+                write(&ai.join(&name), &bytes)?;
+                names.push(format!("ai/{name}"));
+                images.push(bytes);
             }
-            let name = format!("slide-{:02}.jpg", n + 1);
-            let out = format!("{TMP}/ai-{name}");
-            let args =
-                ffmpeg::scaled_args(&format!("slides/{}", slides[i].file), AI_IMAGE_EDGE, &out);
-            let done = self.run_program(
-                &self.env.programs.ffmpeg,
-                &args,
-                Some(FRAME_TIMEOUT),
-                &mut |_| {},
-            )?;
-            let file = self.dir.join(&out);
-            let bytes = if done.success {
-                read_text(&file, MAX_AI_IMAGE_BYTES)?
-            } else {
-                None
-            };
-            let Some(bytes) = bytes else {
-                return Err(failed(
-                    AppErrorCode::SlidesFailed,
-                    ytdlp::error_text(&done.stderr),
-                    None,
-                ));
-            };
-            write(&ai.join(&name), &bytes)?;
-            names.push(format!("ai/{name}"));
-            images.push(bytes);
+            Ok((names, images))
+        })();
+        let _ = std::fs::remove_dir_all(&work_dir);
+        result
+    }
+
+    /// Whether the text of an AI stage is there and still the one this run would ask for:
+    /// written by the same provider and model – or there is no provider now (switching the AI
+    /// off throws nothing away).
+    fn ai_text_kept(&self, id: StageId, file: &str) -> bool {
+        let rec = self.manifest.stage(id);
+        rec.state == StageState::Done
+            && is_plain_file(&self.dir.join(file))
+            && self.env.provider.as_ref().is_none_or(|p| {
+                rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
+                    && rec.extra.get("model").and_then(Value::as_str)
+                        == Some(self.env.ai_model.as_str())
+            })
+    }
+
+    /// The numbers of the slides that are sorted out – what a text made from the pictures of
+    /// the slides was made *without*. Sorting out (or taking back in) makes such a text old.
+    fn sorted_out(all: &[SlideInfo]) -> Value {
+        json!(
+            all.iter()
+                .filter(|s| s.excluded)
+                .map(|s| s.n)
+                .collect::<Vec<_>>()
+        )
+    }
+
+    /// Whether the text of `id` was made with the slides sorted out as they are now.
+    fn same_slides(&self, id: StageId, sorted_out: &Value) -> bool {
+        self.manifest
+            .stage(id)
+            .extra
+            .get("excluded")
+            .unwrap_or(&json!([]))
+            == sorted_out
+    }
+
+    /// Why a stage that needs pictures cannot run, if it cannot.
+    fn no_pictures(&self) -> Option<&'static str> {
+        if !self.manifest.is_done(StageId::Slides) {
+            return Some("no_slides");
         }
-        Ok((names, images))
+        if !self.env.ai_images {
+            return Some("images_off");
+        }
+        if self
+            .env
+            .provider
+            .as_ref()
+            .is_some_and(|p| !p.takes_images())
+        {
+            return Some("no_images");
+        }
+        None
+    }
+
+    /// An AI looks at every slide (as a small picture): what it is, and which pages show best
+    /// how the video is made. The answer is written into `slides.json` – nothing is sorted
+    /// out by it.
+    fn slide_review(&mut self) -> Result<StageResult, AppError> {
+        if let Some(reason) = self.no_pictures() {
+            return Self::skipped(reason);
+        }
+        let slides_at = self.manifest.stage(StageId::Slides).at.clone();
+        let rec = self.manifest.stage(StageId::SlideReview);
+        // a review belongs to one detection of the slides
+        let same_slides = rec.extra.get("slidesAt").and_then(Value::as_str) == slides_at.as_deref();
+        let provider = self.env.provider.clone();
+        if rec.state == StageState::Done
+            && same_slides
+            && provider.as_ref().is_none_or(|p| {
+                rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
+                    && rec.extra.get("model").and_then(Value::as_str)
+                        == Some(self.env.ai_model.as_str())
+            })
+        {
+            return Ok(StageResult::Kept);
+        }
+        let folder = self.dir.join("slides");
+        real_dir_or_absent(&folder).map_err(|e| io(&e, &folder))?;
+        let mut all = read_slides(&self.dir)?;
+        // what goes to the AI: the small picture of every slide that is not sorted out
+        let with_preview: Vec<&SlideInfo> = all
+            .iter()
+            .filter(|s| !s.excluded && is_plain_file(&folder.join("thumbs").join(&s.file)))
+            .collect();
+        if with_preview.is_empty() {
+            return Self::skipped("no_slides");
+        }
+        let chosen: Vec<&SlideInfo> = spread(with_preview.len(), request::MAX_REVIEW_IMAGES)
+            .into_iter()
+            .map(|i| with_preview[i])
+            .collect();
+        let numbers: Vec<usize> = chosen.iter().map(|s| s.n).collect();
+        let mut images = Vec::with_capacity(chosen.len());
+        let mut names = Vec::with_capacity(chosen.len());
+        for s in &chosen {
+            let file = folder.join("thumbs").join(&s.file);
+            let bytes = read_text(&file, MAX_AI_IMAGE_BYTES)?
+                .ok_or_else(|| failed(AppErrorCode::SlidesFailed, "A preview is missing", None))?;
+            images.push(bytes);
+            names.push(format!("slides/thumbs/{}", s.file));
+        }
+        let count = with_preview.len();
+        let req = request::review_request(&numbers, images);
+        let ai_dir = self.dir.join("ai");
+        real_dir_or_absent(&ai_dir).map_err(|e| io(&e, &ai_dir))?;
+        write(
+            &ai_dir.join("slide-review.request.md"),
+            request::request_markdown(&req, &names).as_bytes(),
+        )?;
+        let Some(provider) = provider else {
+            return Ok(StageResult::Record(
+                StageRecord::with(StageState::NeedsAi, &now_iso(), None).set("provider", "off"),
+            ));
+        };
+        let answer = provider.complete(&req, self.cancel)?;
+        self.cancel.check()?;
+        let reviewed = request::parse_review(&answer, &numbers)?;
+        // an older review is replaced as a whole
+        for s in &mut all {
+            let r = reviewed.iter().find(|r| r.n == s.n);
+            s.kind = r.map(|r| r.kind);
+            s.key = r.is_some_and(|r| r.key);
+        }
+        let json = serde_json::to_vec_pretty(&all)
+            .map_err(|e| failed(AppErrorCode::Internal, e.to_string(), None))?;
+        write(&folder.join("slides.json"), &json)?;
+        let speakers = all
+            .iter()
+            .filter(|s| s.kind == Some(slides::SlideKind::Speaker))
+            .count();
+        let mut record = StageRecord::done(&now_iso())
+            .set("provider", provider.id())
+            .set("model", self.env.ai_model.clone())
+            .set("count", count)
+            .set("reviewed", numbers.len())
+            .set("judged", reviewed.len())
+            .set("key", all.iter().filter(|s| s.key).count())
+            .set("speakers", speakers);
+        if let Some(at) = slides_at {
+            record = record.set("slidesAt", at);
+        }
+        Ok(StageResult::Record(record))
+    }
+
+    /// An AI describes the visual style of the video from a few of its slides
+    /// (`visual-style.md`). No transcript is needed.
+    fn visual_style(&mut self) -> Result<StageResult, AppError> {
+        const FILE: &str = "visual-style.md";
+        // a text the user wrote, pasted or edited is theirs
+        if crate::edit::is_edited(&self.manifest, StageId::VisualStyle)
+            && is_plain_file(&self.dir.join(FILE))
+        {
+            return Ok(StageResult::Kept);
+        }
+        if let Some(reason) = self.no_pictures() {
+            return Self::skipped(reason);
+        }
+        let all = read_slides(&self.dir)?;
+        let sorted_out = Self::sorted_out(&all);
+        let same = self.same_slides(StageId::VisualStyle, &sorted_out);
+        if same && self.ai_text_kept(StageId::VisualStyle, FILE) {
+            return Ok(StageResult::Kept);
+        }
+        // no provider, and the request with its pictures lies there already
+        let request_file = self.dir.join("ai").join("visual-style.request.md");
+        if same
+            && self.env.provider.is_none()
+            && self.manifest.stage(StageId::VisualStyle).state == StageState::NeedsAi
+            && is_plain_file(&request_file)
+        {
+            return Ok(StageResult::Kept);
+        }
+        let slides = included(all);
+        let chosen = picture_slides(&slides, request::MAX_IMAGES);
+        if chosen.is_empty() {
+            return Self::skipped("no_slides");
+        }
+        let transcript = self.transcript_if_done()?;
+        let numbers = numbers_of(&self.manifest, transcript.as_ref(), &slides);
+        let lang = request::out_lang(
+            self.env.ai_language,
+            self.manifest.video.language.as_deref(),
+        );
+        let (names, images) = self.ai_images(&chosen, "style")?;
+        let shown: Vec<usize> = chosen.iter().map(|s| s.n).collect();
+        let req = request::style_request(&numbers, &shown, images, lang);
+        write(
+            &request_file,
+            request::request_markdown(&req, &names).as_bytes(),
+        )?;
+        let Some(provider) = self.env.provider.clone() else {
+            return Ok(StageResult::Record(
+                StageRecord::with(StageState::NeedsAi, &now_iso(), None)
+                    .set("provider", "off")
+                    .set("excluded", sorted_out),
+            ));
+        };
+        let answer = provider.complete(&req, self.cancel)?;
+        self.cancel.check()?;
+        let answer = request::clean_answer(&answer)?;
+        if !request::has_style_sections(&answer, lang) {
+            return Err(failed(
+                AppErrorCode::AiFailed,
+                "The answer does not have the sections asked for",
+                None,
+            ));
+        }
+        write(
+            &self.dir.join(FILE),
+            request::from_first_style_section(&answer, lang).as_bytes(),
+        )?;
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso())
+                .set("provider", provider.id())
+                .set("model", self.env.ai_model.clone())
+                .set("language", if lang == OutLang::De { "de" } else { "en" })
+                .set("images", names.len())
+                .set("excluded", sorted_out),
+        ))
     }
 
     fn ai(&mut self, id: StageId) -> Result<StageResult, AppError> {
@@ -1384,11 +1633,13 @@ impl Work<'_> {
             ("summary.request.md", "summary.md")
         };
         // only the slides that were not sorted out count, and only they are shown to an AI
-        let slides = if self.manifest.is_done(StageId::Slides) {
-            included(read_slides(&self.dir)?)
+        let all = if self.manifest.is_done(StageId::Slides) {
+            read_slides(&self.dir)?
         } else {
             Vec::new()
         };
+        let sorted_out = Self::sorted_out(&all);
+        let slides = included(all);
         let numbers = numbers_of(&self.manifest, Some(&transcript), &slides);
         let lang = request::out_lang(
             self.env.ai_language,
@@ -1396,19 +1647,10 @@ impl Work<'_> {
         );
         let provider = self.env.provider.clone();
         let provider_id = provider.as_ref().map_or("off", |p| p.id());
-        let rec = self.manifest.stage(id);
-        if rec.state == StageState::Done && is_plain_file(&self.dir.join(answer_file)) {
-            // the text is there. Without a provider it stays as it is (switching the AI off
-            // throws nothing away); with one it is kept when the same provider and model
-            // wrote it
-            let same = provider.as_ref().is_none_or(|p| {
-                rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
-                    && rec.extra.get("model").and_then(Value::as_str)
-                        == Some(self.env.ai_model.as_str())
-            });
-            if same {
-                return Ok(StageResult::Kept);
-            }
+        // the remake prompt counts the slides and is written from their pictures: one that was
+        // made before slides were sorted out (or taken back in) is old (review 004 #2)
+        if self.ai_text_kept(id, answer_file) && (!remake || self.same_slides(id, &sorted_out)) {
+            return Ok(StageResult::Kept);
         }
         let ai_dir = self.dir.join("ai");
         real_dir_or_absent(&ai_dir).map_err(|e| io(&e, &ai_dir))?;
@@ -1424,7 +1666,8 @@ impl Work<'_> {
             && !slides.is_empty()
             && provider.as_ref().is_some_and(|p| p.takes_images());
         let (image_names, images) = if with_images {
-            self.ai_images(&slides)?
+            // the key slides of the review, else slides spread over the video
+            self.ai_images(&picture_slides(&slides, request::MAX_IMAGES), "slide")?
         } else {
             (Vec::new(), Vec::new())
         };
@@ -1483,7 +1726,8 @@ impl Work<'_> {
                 .set("provider", provider_id)
                 .set("model", self.env.ai_model.clone())
                 .set("language", if lang == OutLang::De { "de" } else { "en" })
-                .set("images", image_names.len()),
+                .set("images", image_names.len())
+                .set("excluded", sorted_out),
         ))
     }
 }
@@ -1581,7 +1825,9 @@ pub fn run_video(
         w.stage(StageId::Transcript, Work::transcript)?;
         w.stage(StageId::Slides, Work::slides)?;
         w.stage(StageId::Notes, Work::notes)?;
+        w.stage(StageId::SlideReview, Work::slide_review)?;
         w.stage(StageId::Summary, |w| w.ai(StageId::Summary))?;
+        w.stage(StageId::VisualStyle, Work::visual_style)?;
         w.stage(StageId::RemakePrompt, |w| w.ai(StageId::RemakePrompt))
     })();
     let _ = std::fs::remove_dir_all(w.dir.join(TMP));

@@ -22,6 +22,10 @@ pub const MAX_RULES_BYTES: usize = 64 * 1024;
 pub const MAX_PATH: usize = 4096;
 pub const HEIGHTS: [u32; 5] = [2160, 1440, 1080, 720, 480];
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
+/// What "what is sent where" says today. A consent given for an older text does not count:
+/// since version 2 every slide goes to the provider as a small picture, and the Claude CLI
+/// gets pictures too (design 005).
+pub const CONSENT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +107,8 @@ pub struct AiSettings {
     pub fallbacks: bool,
     /// The providers for which "what is sent where" was confirmed.
     pub consent: Vec<AiProviderKind>,
+    /// The version of that text the user confirmed ([`CONSENT_VERSION`]).
+    pub consent_version: u32,
 }
 
 impl Default for AiSettings {
@@ -114,6 +120,7 @@ impl Default for AiSettings {
             images: true,
             fallbacks: true,
             consent: Vec::new(),
+            consent_version: 0,
         }
     }
 }
@@ -178,6 +185,10 @@ impl Settings {
         self.slides = self.slides.sanitized();
         if !valid_model(&self.ai.model) {
             self.ai.model = DEFAULT_MODEL.to_string();
+        }
+        // a consent to an older text is none: the user is asked again
+        if self.ai.consent_version != CONSENT_VERSION {
+            self.ai.consent.clear();
         }
         let mut consent = Vec::new();
         for p in std::mem::take(&mut self.ai.consent) {
@@ -362,7 +373,7 @@ mod tests {
                 "tools":"oops",
                 "download":{"maxHeight":999},
                 "slides":{"changeThreshold":500,"max":0},
-                "ai":{"provider":"anthropic","model":"../../etc","consent":["off","anthropic","anthropic"]},
+                "ai":{"provider":"anthropic","model":"../../etc","consent":["off","anthropic","anthropic"],"consentVersion":2},
                 "ui":{"language":"klingon"},
                 "future":{}}}"#,
         )
@@ -428,6 +439,34 @@ mod tests {
         assert!(f.problems.is_empty());
         assert_eq!(f.settings.whisper, WhisperSettings::default());
         assert_eq!(f.settings.tools.whisper_path, "");
+    }
+
+    #[test]
+    fn a_consent_to_an_older_text_does_not_count() {
+        let d = tempdir().unwrap();
+        // as version 0.1 of the app wrote it: confirmed, but for "text and up to eight slides"
+        std::fs::write(
+            d.path().join(FILE_NAME),
+            r#"{"version":1,"settings":{"ai":{"provider":"claudeCli","consent":["claudeCli","anthropic"]}}}"#,
+        )
+        .unwrap();
+        let f = load(d.path());
+        assert!(f.problems.is_empty());
+        assert_eq!(f.settings.ai.provider, AiProviderKind::ClaudeCli);
+        assert!(f.settings.ai.consent.is_empty(), "the user is asked again");
+        // confirmed for the text of today
+        let mut s = f.settings;
+        s.ai.consent = vec![AiProviderKind::ClaudeCli];
+        s.ai.consent_version = CONSENT_VERSION;
+        let saved = save(d.path(), &s).unwrap();
+        assert_eq!(saved.ai.consent, [AiProviderKind::ClaudeCli]);
+        assert_eq!(
+            load(d.path()).settings.ai.consent,
+            [AiProviderKind::ClaudeCli]
+        );
+        // a window that sends a consent without the version it is for gets none
+        s.ai.consent_version = 1;
+        assert!(save(d.path(), &s).unwrap().ai.consent.is_empty());
     }
 
     #[test]

@@ -308,6 +308,19 @@ pub fn select(candidates: &[Candidate], params: &SlideParams) -> Vec<Pick> {
     kept.into_iter().map(|(p, _)| p).collect()
 }
 
+/// What a picture of the slide detection shows – judged by an AI (`slideReview`), never by us.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SlideKind {
+    /// A page with content.
+    Slide,
+    /// A title or section page.
+    Title,
+    /// The speaker (or another camera picture) without a page.
+    Speaker,
+    Other,
+}
+
 /// One entry of `slides/slides.json`. Keep in sync with the reader in `result.rs`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -328,6 +341,22 @@ pub struct SlideInfo {
     /// notes, the numbers or what goes to an AI. Only written when it is true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub excluded: bool,
+    /// What the picture shows, when an AI looked at it. A value we do not know reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_kind"
+    )]
+    pub kind: Option<SlideKind>,
+    /// One of the pages that show best how the video is made. Only written when it is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub key: bool,
+}
+
+/// `slides.json` is a file in a folder that may be shared: a kind we do not know is no error.
+fn known_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<SlideKind>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
 }
 
 pub fn file_name(n: usize, time: f64) -> String {
@@ -350,6 +379,8 @@ pub fn slide_infos(picks: &[Pick]) -> Vec<SlideInfo> {
                 file: file_name(i + 1, time),
                 hash: format!("{:016x}", p.hash),
                 excluded: false,
+                kind: None,
+                key: false,
             }
         })
         .collect()
