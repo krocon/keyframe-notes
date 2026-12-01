@@ -1,0 +1,754 @@
+//! Long work is a job: one at a time, on its own thread, with events for the window and a
+//! cancel token. Two kinds: `process` runs the pipeline for every row of the list, one video
+//! after the other; `suggestNames` asks yt-dlp for the titles and proposes target names.
+//! Both go to the network – and only start because the user pressed a button.
+
+use crate::error::{AppError, AppErrorCode};
+use crate::manifest::{StageId, StageState};
+use crate::pipeline::{self, Env, Progress, Reporter};
+use crate::proc::Cancel;
+use crate::target::{self, RowInput, TargetReason};
+use crate::urls::{self, MAX_URLS};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+pub const MAX_ID_CHARS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UrlRow {
+    pub id: String,
+    pub url: String,
+}
+
+/// What the window asks for. Keep in sync with `JobSpec` in
+/// `src/app/core/jobs/jobs.models.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum JobSpec {
+    SuggestNames {
+        rows: Vec<UrlRow>,
+    },
+    Process {
+        target_dir: String,
+        rows: Vec<RowInput>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JobEnd {
+    Done,
+    /// At least one row (or one stage of a row) failed.
+    DoneWithErrors,
+    Cancelled,
+    /// The job could not run at all (a program is missing …).
+    Failed,
+}
+
+/// Keep in sync with `JobEvent` in `src/app/core/jobs/jobs.models.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum JobEvent {
+    Row {
+        row_id: String,
+        stage: StageId,
+        state: StageState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        progress: Option<Progress>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        duration_seconds: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        suggested_name: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<AppError>,
+    },
+    Done {
+        state: JobEnd,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<AppError>,
+    },
+}
+
+impl JobEvent {
+    fn row(row_id: &str, stage: StageId, state: StageState) -> JobEvent {
+        JobEvent::Row {
+            row_id: row_id.to_string(),
+            stage,
+            state,
+            progress: None,
+            title: None,
+            duration_seconds: None,
+            suggested_name: None,
+            error: None,
+        }
+    }
+
+    fn failed(row_id: &str, stage: StageId, e: AppError) -> JobEvent {
+        JobEvent::Row {
+            row_id: row_id.to_string(),
+            stage,
+            state: StageState::Failed,
+            progress: None,
+            title: None,
+            duration_seconds: None,
+            suggested_name: None,
+            error: Some(e),
+        }
+    }
+}
+
+pub type Sink = dyn Fn(JobEvent) + Send + Sync;
+
+struct RowReporter<'a> {
+    row_id: &'a str,
+    sink: &'a Sink,
+}
+
+impl Reporter for RowReporter<'_> {
+    fn stage(
+        &self,
+        stage: StageId,
+        state: StageState,
+        progress: Option<Progress>,
+        error: Option<&AppError>,
+    ) {
+        (self.sink)(JobEvent::Row {
+            row_id: self.row_id.to_string(),
+            stage,
+            state,
+            progress,
+            title: None,
+            duration_seconds: None,
+            suggested_name: None,
+            error: error.cloned(),
+        });
+    }
+
+    fn video(&self, title: &str, duration_seconds: f64) {
+        (self.sink)(JobEvent::Row {
+            row_id: self.row_id.to_string(),
+            stage: StageId::Probe,
+            state: StageState::Running,
+            progress: None,
+            title: Some(title.to_string()),
+            duration_seconds: Some(duration_seconds),
+            suggested_name: None,
+            error: None,
+        });
+    }
+}
+
+fn err(code: AppErrorCode, message: &str) -> AppError {
+    AppError::new(code, message, None)
+}
+
+fn url_error() -> AppError {
+    err(AppErrorCode::InvalidUrl, "The URL is not valid")
+}
+
+fn target_error(reason: TargetReason) -> AppError {
+    match reason {
+        TargetReason::Name(_) => err(
+            AppErrorCode::InvalidTargetName,
+            "The target name is not valid",
+        ),
+        TargetReason::Duplicate => err(
+            AppErrorCode::DuplicateTargetName,
+            "The target name is used twice",
+        ),
+        TargetReason::Exists => err(
+            AppErrorCode::TargetExists,
+            "The folder exists and is not ours",
+        ),
+        TargetReason::Manifest => err(
+            AppErrorCode::ManifestInvalid,
+            "The manifest in the folder cannot be read",
+        ),
+        TargetReason::DirMissing => err(
+            AppErrorCode::TargetDirMissing,
+            "The target folder is missing",
+        ),
+    }
+}
+
+/// Refuses a spec that is too large before anything starts.
+pub fn check_spec(spec: &JobSpec) -> Result<(), AppError> {
+    let ids: Vec<&str> = match spec {
+        JobSpec::SuggestNames { rows } => rows.iter().map(|r| r.id.as_str()).collect(),
+        JobSpec::Process { rows, .. } => rows.iter().map(|r| r.id.as_str()).collect(),
+    };
+    if ids.is_empty() || ids.len() > MAX_URLS {
+        return Err(err(AppErrorCode::TooMany, "A job takes 1 to 200 rows"));
+    }
+    if ids
+        .iter()
+        .any(|id| id.is_empty() || id.chars().count() > MAX_ID_CHARS)
+    {
+        return Err(err(AppErrorCode::TooMany, "A row id is empty or too long"));
+    }
+    Ok(())
+}
+
+type MakeEnv<'a> = dyn FnOnce() -> Result<Env, AppError> + 'a;
+
+fn process(
+    target_dir: &str,
+    rows: &[RowInput],
+    make_env: Box<MakeEnv>,
+    cancel: &Cancel,
+    sink: &Sink,
+) -> (JobEnd, Option<AppError>) {
+    let dir = Path::new(target_dir);
+    let checks = target::check_rows(dir, rows);
+    let mut errors = false;
+    for c in checks.iter().filter(|c| !c.ok) {
+        errors = true;
+        let e = match (c.url_reason, c.target_reason) {
+            (Some(_), _) => url_error(),
+            (None, Some(r)) => target_error(r),
+            (None, None) => err(AppErrorCode::Internal, "The row cannot be used"),
+        };
+        sink(JobEvent::failed(&c.id, StageId::Probe, e));
+    }
+    let runnable: Vec<_> = checks.iter().zip(rows).filter(|(c, _)| c.ok).collect();
+    if runnable.is_empty() {
+        return (JobEnd::DoneWithErrors, None);
+    }
+    // the programs are looked for only now: a list of mistakes needs none
+    let env = match make_env() {
+        Ok(env) => env,
+        Err(e) => return (JobEnd::Failed, Some(e)),
+    };
+    for (check, row) in runnable {
+        if cancel.is_cancelled() {
+            return (JobEnd::Cancelled, None);
+        }
+        let url = check.url.as_deref().unwrap_or_default();
+        let reporter = RowReporter {
+            row_id: &row.id,
+            sink,
+        };
+        match pipeline::run_video(&env, dir, &row.target_name, url, cancel, &reporter) {
+            Ok(None) => {}
+            Ok(Some(_)) => errors = true,
+            Err(e) if e.code == AppErrorCode::Cancelled => return (JobEnd::Cancelled, None),
+            Err(e) => {
+                errors = true;
+                sink(JobEvent::failed(&row.id, StageId::Probe, e));
+            }
+        }
+    }
+    (
+        if errors {
+            JobEnd::DoneWithErrors
+        } else {
+            JobEnd::Done
+        },
+        None,
+    )
+}
+
+fn suggest(
+    rows: &[UrlRow],
+    make_env: Box<MakeEnv>,
+    cancel: &Cancel,
+    sink: &Sink,
+) -> (JobEnd, Option<AppError>) {
+    let env = match make_env() {
+        Ok(env) => env,
+        Err(e) => return (JobEnd::Failed, Some(e)),
+    };
+    // nothing is written: any existing folder will do as the working folder
+    let cwd = std::env::temp_dir();
+    let mut errors = false;
+    for row in rows {
+        if cancel.is_cancelled() {
+            return (JobEnd::Cancelled, None);
+        }
+        let Ok(url) = urls::check_one(&row.url) else {
+            errors = true;
+            sink(JobEvent::failed(&row.id, StageId::Probe, url_error()));
+            continue;
+        };
+        sink(JobEvent::row(&row.id, StageId::Probe, StageState::Running));
+        match pipeline::probe(&env, &cwd, &url, cancel) {
+            Ok(info) => sink(JobEvent::Row {
+                row_id: row.id.clone(),
+                stage: StageId::Probe,
+                state: StageState::Done,
+                progress: None,
+                suggested_name: Some(target::suggest_name(&info.title)).filter(|n| !n.is_empty()),
+                title: Some(info.title),
+                duration_seconds: Some(info.duration),
+                error: None,
+            }),
+            Err(e) if e.code == AppErrorCode::Cancelled => return (JobEnd::Cancelled, None),
+            Err(e) => {
+                errors = true;
+                sink(JobEvent::failed(&row.id, StageId::Probe, e));
+            }
+        }
+    }
+    (
+        if errors {
+            JobEnd::DoneWithErrors
+        } else {
+            JobEnd::Done
+        },
+        None,
+    )
+}
+
+/// Runs a job to its end on the calling thread and reports through `sink` – the last event
+/// is always `done`.
+pub fn run_job(spec: &JobSpec, make_env: Box<MakeEnv>, cancel: &Cancel, sink: &Sink) -> JobEnd {
+    let (state, error) = match spec {
+        JobSpec::Process { target_dir, rows } => process(target_dir, rows, make_env, cancel, sink),
+        JobSpec::SuggestNames { rows } => suggest(rows, make_env, cancel, sink),
+    };
+    sink(JobEvent::Done { state, error });
+    state
+}
+
+/// One job at a time.
+#[derive(Default)]
+pub struct JobManager {
+    current: Mutex<Option<(u64, Cancel)>>,
+    next: AtomicU64,
+}
+
+impl JobManager {
+    /// Starts the job on its own thread. `job_busy` while another one runs.
+    pub fn start(
+        self: &Arc<Self>,
+        spec: JobSpec,
+        make_env: Box<dyn FnOnce() -> Result<Env, AppError> + Send>,
+        sink: Box<dyn Fn(JobEvent) + Send + Sync>,
+    ) -> Result<u64, AppError> {
+        check_spec(&spec)?;
+        let cancel = Cancel::new();
+        let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+        {
+            let mut current = self.current.lock().unwrap_or_else(|e| e.into_inner());
+            if current.is_some() {
+                return Err(err(AppErrorCode::JobBusy, "A job runs already"));
+            }
+            *current = Some((id, cancel.clone()));
+        }
+        let manager = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("kn-job".into())
+            .spawn(move || {
+                run_job(&spec, make_env, &cancel, &*sink);
+                *manager.current.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            });
+        if let Err(e) = spawned {
+            *self.current.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            return Err(err(
+                AppErrorCode::Internal,
+                &format!("The job could not start: {e}"),
+            ));
+        }
+        Ok(id)
+    }
+
+    /// Cancels the job `id` (nothing happens when another one runs, or none).
+    pub fn cancel(&self, id: u64) {
+        if let Some((running, cancel)) = &*self.current.lock().unwrap_or_else(|e| e.into_inner())
+            && *running == id
+        {
+            cancel.cancel();
+        }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::pipeline::tests::{ANALYSIS, Fixture, SUMMARY, URL, cancel_when, fixed};
+    use std::time::{Duration, Instant};
+
+    type Events = Arc<Mutex<Vec<JobEvent>>>;
+    type BoxedSink = Box<dyn Fn(JobEvent) + Send + Sync>;
+
+    fn collect() -> (Events, BoxedSink) {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let e2 = events.clone();
+        (events, Box::new(move |e| e2.lock().unwrap().push(e)))
+    }
+
+    fn row(id: &str, url: &str, name: &str) -> RowInput {
+        RowInput {
+            id: id.into(),
+            url: url.into(),
+            target_name: name.into(),
+        }
+    }
+
+    fn brief(events: &[JobEvent]) -> Vec<String> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                JobEvent::Row {
+                    progress: Some(_), ..
+                } => None,
+                JobEvent::Row {
+                    state: StageState::Running,
+                    title: None,
+                    ..
+                } => None,
+                JobEvent::Row {
+                    row_id,
+                    stage,
+                    state,
+                    error,
+                    title,
+                    ..
+                } => Some(format!(
+                    "{row_id} {stage:?} {state:?}{}{}",
+                    error
+                        .as_ref()
+                        .map(|e| format!(" {:?}", e.code))
+                        .unwrap_or_default(),
+                    title
+                        .as_ref()
+                        .map(|t| format!(" «{t}»"))
+                        .unwrap_or_default()
+                )),
+                JobEvent::Done { state, error } => Some(format!(
+                    "done {state:?}{}",
+                    error
+                        .as_ref()
+                        .map(|e| format!(" {:?}", e.code))
+                        .unwrap_or_default()
+                )),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_spec_from_the_window() {
+        let s: JobSpec = serde_json::from_str(
+            r#"{"kind":"process","targetDir":"/t","rows":[{"id":"1","url":"https://a.example","targetName":"x"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            s,
+            JobSpec::Process {
+                target_dir: "/t".into(),
+                rows: vec![row("1", "https://a.example", "x")]
+            }
+        );
+        let s: JobSpec =
+            serde_json::from_str(r#"{"kind":"suggestNames","rows":[{"id":"1","url":"u"}]}"#)
+                .unwrap();
+        assert!(check_spec(&s).is_ok());
+        // nothing but what we know: no program, no argument, no path of a file
+        for bad in [
+            r#"{"kind":"process","targetDir":"/t","rows":[],"program":"/bin/sh"}"#,
+            r#"{"kind":"process","targetDir":"/t","rows":[{"id":"1","url":"u","targetName":"x","args":["--exec"]}]}"#,
+            r#"{"kind":"shell","command":"rm -rf"}"#,
+        ] {
+            assert!(serde_json::from_str::<JobSpec>(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            check_spec(&JobSpec::SuggestNames { rows: vec![] })
+                .unwrap_err()
+                .code,
+            AppErrorCode::TooMany
+        );
+        let many = (0..=MAX_URLS)
+            .map(|i| UrlRow {
+                id: i.to_string(),
+                url: String::new(),
+            })
+            .collect();
+        assert_eq!(
+            check_spec(&JobSpec::SuggestNames { rows: many })
+                .unwrap_err()
+                .code,
+            AppErrorCode::TooMany
+        );
+        let long = vec![UrlRow {
+            id: "x".repeat(MAX_ID_CHARS + 1),
+            url: String::new(),
+        }];
+        assert_eq!(
+            check_spec(&JobSpec::SuggestNames { rows: long })
+                .unwrap_err()
+                .code,
+            AppErrorCode::TooMany
+        );
+    }
+
+    #[test]
+    fn rows_with_mistakes_are_reported_and_the_others_run() {
+        let f = Fixture::new();
+        std::fs::create_dir(f.dir("fremd")).unwrap();
+        let spec = JobSpec::Process {
+            target_dir: f.target.to_string_lossy().into_owned(),
+            rows: vec![
+                row("a", "htps://kaputt", "eins"),
+                row("b", URL, ""),
+                row("c", URL, "fremd"),
+                row("d", URL, "gut"),
+                row("e", URL, "Doppelt"),
+                row("f", URL, "doppelt"),
+            ],
+        };
+        let (events, sink) = collect();
+        let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
+        let env = f.env(Some(provider));
+        let end = run_job(&spec, Box::new(move || Ok(env)), &Cancel::new(), &*sink);
+        assert_eq!(end, JobEnd::DoneWithErrors);
+        let b = brief(&events.lock().unwrap());
+        assert_eq!(
+            b[..5],
+            [
+                "a Probe Failed InvalidUrl",
+                "b Probe Failed InvalidTargetName",
+                "c Probe Failed TargetExists",
+                "e Probe Failed DuplicateTargetName",
+                "f Probe Failed DuplicateTargetName"
+            ]
+        );
+        assert_eq!(b[5], "d Probe Running «Ein Probe-Video | mit Strich»");
+        assert_eq!(b[6], "d Probe Done");
+        assert_eq!(b.last().unwrap(), "done DoneWithErrors");
+        assert!(f.dir("gut").join("remake-prompt.md").is_file());
+        assert!(!f.dir("eins").exists() && !f.dir("Doppelt").exists());
+        assert_eq!(std::fs::read_dir(f.dir("fremd")).unwrap().count(), 0);
+        // the wire format
+        let events = events.lock().unwrap();
+        let json = serde_json::to_value(&events[0]).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "type": "row", "rowId": "a", "stage": "probe", "state": "failed",
+            "error": { "code": "invalid_url", "message": "The URL is not valid", "path": null } })
+        );
+        let json = serde_json::to_value(events.last().unwrap()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "type": "done", "state": "doneWithErrors" })
+        );
+        let with_progress = events
+            .iter()
+            .find(|e| {
+                matches!(
+                    e,
+                    JobEvent::Row {
+                        progress: Some(_),
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let json = serde_json::to_value(with_progress).unwrap();
+        assert_eq!(json["state"], "running");
+        assert!(json["progress"]["fraction"].is_number() || json["progress"]["fraction"].is_null());
+    }
+
+    #[test]
+    fn two_videos_one_after_the_other_and_no_programs_no_job() {
+        let f = Fixture::new();
+        let spec = JobSpec::Process {
+            target_dir: f.target.to_string_lossy().into_owned(),
+            rows: vec![
+                row("1", URL, "erstes"),
+                row("2", "https://www.youtube.com/watch?v=zweites", "zweites ü"),
+            ],
+        };
+        let (events, sink) = collect();
+        let env = f.env(None);
+        assert_eq!(
+            run_job(&spec, Box::new(move || Ok(env)), &Cancel::new(), &*sink),
+            JobEnd::Done
+        );
+        for name in ["erstes", "zweites ü"] {
+            assert!(f.dir(name).join("notes.md").is_file(), "{name}");
+            assert!(
+                f.dir(name).join("ai/summary.request.md").is_file(),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            f.manifest("zweites ü").source.url,
+            "https://www.youtube.com/watch?v=zweites"
+        );
+        let b = brief(&events.lock().unwrap());
+        let first_of_second = b.iter().position(|l| l.starts_with("2 ")).unwrap();
+        assert!(
+            b[..first_of_second].iter().all(|l| l.starts_with("1 ")),
+            "the first video is finished first"
+        );
+        assert_eq!(b.last().unwrap(), "done Done");
+        // the programs are missing: the job says so and writes nothing
+        let (events, sink) = collect();
+        let spec = JobSpec::Process {
+            target_dir: f.target.to_string_lossy().into_owned(),
+            rows: vec![row("1", URL, "drittes")],
+        };
+        let end = run_job(
+            &spec,
+            Box::new(|| Err(err(AppErrorCode::ToolMissing, "yt-dlp was not found"))),
+            &Cancel::new(),
+            &*sink,
+        );
+        assert_eq!(end, JobEnd::Failed);
+        assert_eq!(brief(&events.lock().unwrap()), ["done Failed ToolMissing"]);
+        assert!(!f.dir("drittes").exists());
+        // only mistakes in the list: the programs are not even looked for
+        let (events, sink) = collect();
+        let spec = JobSpec::Process {
+            target_dir: f.target.to_string_lossy().into_owned(),
+            rows: vec![row("1", "x", "y")],
+        };
+        let end = run_job(
+            &spec,
+            Box::new(|| panic!("not needed")),
+            &Cancel::new(),
+            &*sink,
+        );
+        assert_eq!(end, JobEnd::DoneWithErrors);
+        assert_eq!(
+            brief(&events.lock().unwrap()),
+            ["1 Probe Failed InvalidUrl", "done DoneWithErrors"]
+        );
+    }
+
+    #[test]
+    fn names_are_proposed_from_the_titles() {
+        let f = Fixture::new();
+        let spec = JobSpec::SuggestNames {
+            rows: vec![
+                UrlRow {
+                    id: "1".into(),
+                    url: URL.into(),
+                },
+                UrlRow {
+                    id: "2".into(),
+                    url: "kein url".into(),
+                },
+            ],
+        };
+        let (events, sink) = collect();
+        let env = f.env(None);
+        assert_eq!(
+            run_job(&spec, Box::new(move || Ok(env)), &Cancel::new(), &*sink),
+            JobEnd::DoneWithErrors
+        );
+        let events = events.lock().unwrap();
+        let done = events
+            .iter()
+            .find_map(|e| match e {
+                JobEvent::Row {
+                    row_id,
+                    state: StageState::Done,
+                    suggested_name,
+                    title,
+                    duration_seconds,
+                    ..
+                } => Some((
+                    row_id.clone(),
+                    suggested_name.clone(),
+                    title.clone(),
+                    *duration_seconds,
+                )),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            done,
+            (
+                "1".to_string(),
+                Some("ein-probe-video-mit-strich".to_string()),
+                Some("Ein Probe-Video | mit Strich".to_string()),
+                Some(9.0)
+            )
+        );
+        assert_eq!(brief(&events).last().unwrap(), "done DoneWithErrors");
+        assert_eq!(
+            std::fs::read_dir(&f.target).unwrap().count(),
+            0,
+            "nothing is written"
+        );
+        assert_eq!(f.calls("yt-calls.log").len(), 1);
+    }
+
+    #[test]
+    fn one_job_at_a_time_and_a_cancel_ends_it() {
+        let f = Fixture::new();
+        f.flag("download-hang", true);
+        let manager = Arc::new(JobManager::default());
+        let spec = JobSpec::Process {
+            target_dir: f.target.to_string_lossy().into_owned(),
+            rows: vec![row("1", URL, "v")],
+        };
+        let (events, sink) = collect();
+        let env = f.env(None);
+        let id = manager
+            .start(spec.clone(), Box::new(move || Ok(env)), sink)
+            .unwrap();
+        assert!(manager.busy());
+        let (_, other) = collect();
+        let e = manager
+            .start(spec, Box::new(|| panic!("never asked")), other)
+            .unwrap_err();
+        assert_eq!(e.code, AppErrorCode::JobBusy);
+        // wait until the download hangs, then cancel through the manager
+        let started = Cancel::new();
+        cancel_when(f.dir("v").join("video.webm.part"), started.clone())
+            .join()
+            .unwrap();
+        manager.cancel(id + 99);
+        assert!(manager.busy(), "another id cancels nothing");
+        manager.cancel(id);
+        let until = Instant::now() + Duration::from_secs(15);
+        while manager.busy() {
+            assert!(Instant::now() < until, "the job did not end");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            brief(&events.lock().unwrap()).last().unwrap(),
+            "done Cancelled"
+        );
+        assert!(!f.dir("v").join("video.webm").exists());
+        // the next job may start
+        f.flag("download-hang", false);
+        let (events, sink) = collect();
+        let env = f.env(None);
+        let spec = JobSpec::Process {
+            target_dir: f.target.to_string_lossy().into_owned(),
+            rows: vec![row("1", URL, "v")],
+        };
+        manager
+            .start(spec, Box::new(move || Ok(env)), sink)
+            .unwrap();
+        while manager.busy() {
+            assert!(Instant::now() < until + Duration::from_secs(15));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(brief(&events.lock().unwrap()).last().unwrap(), "done Done");
+    }
+}

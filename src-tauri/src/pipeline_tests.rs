@@ -1,0 +1,844 @@
+//! The pipeline with fake programs: `yt-dlp` and `ffmpeg` are shell scripts in a temp
+//! folder (Unix only). They log how they were called and behave as flag files next to them
+//! say – so every test decides what "the network" answers.
+#![cfg(unix)]
+
+use super::*;
+use crate::ai::FixedProvider;
+use crate::slides::tests::{page, standing};
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Mutex;
+use tempfile::{TempDir, tempdir};
+
+pub(crate) const URL: &str = "https://www.youtube.com/watch?v=abc123";
+
+const YT_DLP: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+printf '%s\n' "$*" >> "$here/yt-calls.log"
+M=""; mode=download; lang=""
+for a in "$@"; do
+  case "$a" in
+    --print=*'|id|'*) M=${a#--print=}; M=${M%%|*}; mode=probe ;;
+    --print=after_move:*) M=${a#--print=after_move:}; M=${M%%|*} ;;
+    --write-subs|--write-auto-subs) mode=subs ;;
+    --sub-langs=*) lang=${a#--sub-langs=} ;;
+  esac
+done
+case $mode in
+probe)
+  if [ -f "$here/probe-fail" ]; then echo "ERROR: [youtube] abc123: Video unavailable" >&2; exit 1; fi
+  echo "[youtube] noise that is not ours"
+  echo "KNfalsch|title|\"Gefaelschter Titel\""
+  sed "s/^/$M|/" "$here/probe.txt"
+  ;;
+subs)
+  if [ -f "$here/vtt" ]; then cp "$here/vtt" "subtitles.$lang.vtt"; fi
+  ;;
+download)
+  if [ -f "$here/download-fail" ]; then echo "ERROR: unable to download video data" >&2; exit 1; fi
+  echo "$M|dl|100|1000|NA|50"
+  if [ -f "$here/download-hang" ]; then echo partial > video.webm.part; sleep 60; fi
+  echo "$M|dl|1000|1000|NA|50"
+  echo "$M|pp|started"
+  echo video > video.webm
+  if [ -f "$here/file-outside" ]; then
+    echo "$M|file|\"/tmp/somewhere-else/../../etc/passwd\""
+  else
+    echo "$M|file|\"$(pwd)/video.webm\""
+  fi
+  ;;
+esac
+"#;
+
+const FFMPEG: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+printf '%s\n' "$*" >> "$here/ff-calls.log"
+last=""; analysis=no
+for a in "$@"; do last=$a; if [ "$a" = "pipe:1" ]; then analysis=yes; fi; done
+if [ $analysis = yes ]; then
+  if [ -f "$here/analysis-fail" ]; then echo "ERROR: could not decode" >&2; exit 1; fi
+  if [ -f "$here/analysis-hang" ]; then head -c 28800 "$here/frames.raw"; touch "$here/analysis-started"; sleep 60; fi
+  cat "$here/frames.raw"
+else
+  if [ -f "$here/frame-fail" ]; then exit 1; fi
+  printf 'JPEG %s' "$last" > "$last"
+fi
+"#;
+
+const VTT: &str = "WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nWillkommen zu diesem Probevideo über Ordner,\n\n\
+00:00:03.100 --> 00:00:05.000\nhier steht die zweite Seite mit ihrem eigenen Text.\n\n\
+00:00:06.200 --> 00:00:08.000\nUnd zum Schluss die dritte Seite, danach ist Ende.\n";
+
+const PROBE: &str = "id|\"abc123\"\ntitle|\"Ein Probe-Video | mit Strich\"\nchannel|\"Kanal Ü\"\nduration|9\nlanguage|\"de\"\n\
+width|1920\nheight|1080\nfps|30.0\nsubs|de-DE\nauto|de-orig, de, en\n";
+
+pub(crate) const SUMMARY: &str =
+    "## Kernaussage\n\nDrei Sätze.\n\n## Gliederung\n\n- [00:00] Anfang\n";
+pub(crate) const ANALYSIS: &str = "## 3. Dramaturgie\n\nEinstieg, Hauptteil, Schluss.\n\n## 4. Sprache und Ton\n\nDirekte Anrede.\n\n## 5. Bildsprache\n\nRuhige Seiten mit wenig Text.\n";
+
+#[derive(Default)]
+struct Seen {
+    stages: Mutex<Vec<(StageId, StageState)>>,
+    progress: Mutex<usize>,
+    video: Mutex<Option<(String, f64)>>,
+}
+
+impl Reporter for Seen {
+    fn stage(
+        &self,
+        stage: StageId,
+        state: StageState,
+        progress: Option<Progress>,
+        _: Option<&AppError>,
+    ) {
+        if progress.is_some() {
+            *self.progress.lock().unwrap() += 1;
+        } else if state != StageState::Running {
+            self.stages.lock().unwrap().push((stage, state));
+        }
+    }
+
+    fn video(&self, title: &str, duration: f64) {
+        *self.video.lock().unwrap() = Some((title.to_string(), duration));
+    }
+}
+
+pub(crate) struct Fixture {
+    _tmp: TempDir,
+    pub(crate) bin: PathBuf,
+    pub(crate) target: PathBuf,
+}
+
+impl Fixture {
+    pub(crate) fn new() -> Self {
+        let tmp = tempdir().unwrap();
+        let bin = tmp.path().join("bin ü");
+        let target = tmp.path().join("ziel ordner");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::create_dir(&target).unwrap();
+        for (name, body) in [("yt-dlp", YT_DLP), ("ffmpeg", FFMPEG)] {
+            let p = bin.join(name);
+            std::fs::write(&p, body).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(bin.join("probe.txt"), PROBE).unwrap();
+        std::fs::write(bin.join("vtt"), VTT).unwrap();
+        // three pages, three seconds each at two frames per second
+        let mut frames = Vec::new();
+        for f in [page(1, 2), page(5, 6), page(9, 3)] {
+            for frame in standing(&f, 6) {
+                frames.extend(frame);
+            }
+        }
+        std::fs::write(bin.join("frames.raw"), frames).unwrap();
+        Fixture {
+            _tmp: tmp,
+            bin,
+            target,
+        }
+    }
+
+    pub(crate) fn flag(&self, name: &str, on: bool) {
+        if on {
+            std::fs::write(self.bin.join(name), "").unwrap();
+        } else {
+            let _ = std::fs::remove_file(self.bin.join(name));
+        }
+    }
+
+    pub(crate) fn env(&self, provider: Option<Arc<dyn AiProvider>>) -> Env {
+        Env {
+            programs: Programs {
+                yt_dlp: self.bin.join("yt-dlp"),
+                ffmpeg: self.bin.join("ffmpeg"),
+                js_runtime: None,
+            },
+            child_env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            app_version: "0.1.0".into(),
+            tool_versions: ToolVersions {
+                yt_dlp: "2026.11.23".into(),
+                ffmpeg: "9.1".into(),
+                js_runtime: String::new(),
+            },
+            max_height: 1080,
+            slides: SlideParams::default(),
+            ai_language: AiLanguage::Video,
+            ai_images: true,
+            ai_model: "claude-opus-5-5".into(),
+            provider,
+            production_rules: "- Immer **Du**\n- Keine Emojis".into(),
+        }
+    }
+
+    fn run(&self, env: &Env, name: &str) -> (Result<Option<AppError>, AppError>, Seen) {
+        let seen = Seen::default();
+        let r = run_video(env, &self.target, name, URL, &Cancel::new(), &seen);
+        (r, seen)
+    }
+
+    pub(crate) fn calls(&self, log: &str) -> Vec<String> {
+        std::fs::read_to_string(self.bin.join(log))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    pub(crate) fn dir(&self, name: &str) -> PathBuf {
+        self.target.join(name)
+    }
+
+    pub(crate) fn manifest(&self, name: &str) -> Manifest {
+        manifest::load(&self.dir(name)).unwrap().unwrap()
+    }
+}
+
+pub(crate) fn fixed(answers: Vec<Result<String, AppError>>) -> Arc<FixedProvider> {
+    Arc::new(FixedProvider::new(answers))
+}
+
+fn states(m: &Manifest) -> Vec<StageState> {
+    StageId::ALL.iter().map(|id| m.stage(*id).state).collect()
+}
+
+fn files(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_run_writes_every_artefact() {
+    let f = Fixture::new();
+    let provider = fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]);
+    let (r, seen) = f.run(&f.env(Some(provider.clone())), "probe video ü");
+    assert_eq!(r.unwrap(), None);
+    let dir = f.dir("probe video ü");
+    assert_eq!(
+        files(&dir),
+        [
+            "ai",
+            "keyframe-notes.json",
+            "notes.md",
+            "remake-prompt.md",
+            "slides",
+            "subtitles.de-DE.vtt",
+            "summary.md",
+            "transcript.json",
+            "transcript.md",
+            "video.webm"
+        ],
+        "no temp folder, no half files"
+    );
+    assert_eq!(
+        files(&dir.join("slides")),
+        [
+            "0001_00-00-00.jpg",
+            "0002_00-00-03.jpg",
+            "0003_00-00-06.jpg",
+            "slides.json"
+        ]
+    );
+    assert_eq!(
+        files(&dir.join("ai")),
+        [
+            "remake.request.md",
+            "slide-01.jpg",
+            "slide-02.jpg",
+            "slide-03.jpg",
+            "summary.request.md"
+        ]
+    );
+    let m = f.manifest("probe video ü");
+    assert_eq!(states(&m), [StageState::Done; 7]);
+    assert_eq!(m.source.url, URL);
+    assert_eq!(m.source.video_id, "abc123");
+    assert_eq!(
+        m.video.title, "Ein Probe-Video | mit Strich",
+        "the forged line had another marker"
+    );
+    assert_eq!(m.video.channel, "Kanal Ü");
+    assert_eq!(m.video.file.as_deref(), Some("video.webm"));
+    assert_eq!(m.tools.yt_dlp, "2026.11.23");
+    assert_eq!(m.stage(StageId::Transcript).extra["track"], "de-DE");
+    assert_eq!(
+        m.stage(StageId::Transcript).extra["source"],
+        "youtubeManual"
+    );
+    assert_eq!(m.stage(StageId::Slides).extra["count"], 3);
+    assert_eq!(m.stage(StageId::Slides).extra["frames"], 18);
+    assert_eq!(m.stage(StageId::Summary).extra["provider"], "fixed");
+    assert_eq!(m.stage(StageId::RemakePrompt).extra["images"], 3);
+    // what the window was told
+    assert_eq!(
+        *seen.video.lock().unwrap(),
+        Some(("Ein Probe-Video | mit Strich".to_string(), 9.0))
+    );
+    assert_eq!(
+        *seen.stages.lock().unwrap(),
+        StageId::ALL.map(|id| (id, StageState::Done)).to_vec()
+    );
+    assert!(*seen.progress.lock().unwrap() >= 4);
+    // the texts
+    let notes = std::fs::read_to_string(dir.join("notes.md")).unwrap();
+    assert!(notes.starts_with("# Ein Probe-Video | mit Strich\n"));
+    assert!(notes.contains("## 00:03 · 2\n\n![2](slides/0002_00-00-03.jpg)\n\nhier steht die zweite Seite mit ihrem eigenen Text.\n"));
+    assert!(
+        std::fs::read_to_string(dir.join("transcript.md"))
+            .unwrap()
+            .contains("**[00:00]** Willkommen")
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("summary.md")).unwrap(),
+        SUMMARY
+    );
+    let remake = std::fs::read_to_string(dir.join("remake-prompt.md")).unwrap();
+    assert_eq!(remake.lines().filter(|l| l.starts_with("## ")).count(), 7);
+    assert!(remake.contains("- Slides: 3\n"));
+    assert!(remake.contains("- Wörter: 24\n"));
+    assert!(remake.contains(
+        "## 6. Produktionsvorgaben\n\n- Immer **Du**\n- Keine Emojis\n\n## 7. Abgrenzung"
+    ));
+    assert!(remake.contains("Ruhige Seiten mit wenig Text."));
+    // the requests: the transcript only inside the marker block, the pictures along
+    let asked = provider.asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    assert!(asked[0].images.is_empty());
+    assert_eq!(asked[1].images.len(), 3);
+    assert!(asked[1].images[0].starts_with(b"JPEG .tmp/ai-slide-01.jpg"));
+    let request = std::fs::read_to_string(dir.join("ai/remake.request.md")).unwrap();
+    assert!(request.contains("[00:00] Willkommen zu diesem Probevideo"));
+    assert!(
+        request
+            .ends_with("# Pictures\n\n- ai/slide-01.jpg\n- ai/slide-02.jpg\n- ai/slide-03.jpg\n")
+    );
+    // how the programs were called: no shell, the URL after "--", our folder as working folder
+    let yt = f.calls("yt-calls.log");
+    assert_eq!(yt.len(), 3, "probe, download, subtitles");
+    assert!(yt.iter().all(|c| c.ends_with(&format!("-- {URL}"))));
+    assert!(yt[2].contains("--write-subs --sub-langs=de-DE"));
+    let ff = f.calls("ff-calls.log");
+    assert_eq!(
+        ff.len(),
+        1 + 3 + 3,
+        "analysis, three frames, three scaled pictures"
+    );
+    assert!(ff[0].contains("-i video.webm") && ff[0].ends_with("pipe:1"));
+    // the first page stands from 0 s to 2.5 s: its picture is the frame before the last one
+    assert!(ff[1].contains("-ss 2.000 -i video.webm"), "{}", ff[1]);
+    assert!(ff[2].contains("-ss 5.000 -i video.webm"), "{}", ff[2]);
+}
+
+#[test]
+fn a_second_start_skips_what_is_done() {
+    let f = Fixture::new();
+    let (r, _) = f.run(
+        &f.env(Some(fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]))),
+        "v",
+    );
+    assert_eq!(r.unwrap(), None);
+    let (yt, ff) = (f.calls("yt-calls.log").len(), f.calls("ff-calls.log").len());
+    let before = std::fs::read(f.dir("v").join("summary.md")).unwrap();
+    let nobody = fixed(vec![]);
+    let (r, seen) = f.run(&f.env(Some(nobody.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(f.calls("yt-calls.log").len(), yt, "no program ran again");
+    assert_eq!(f.calls("ff-calls.log").len(), ff);
+    assert!(
+        nobody.asked.lock().unwrap().is_empty(),
+        "the AI was not asked again"
+    );
+    assert_eq!(
+        std::fs::read(f.dir("v").join("summary.md")).unwrap(),
+        before
+    );
+    assert_eq!(
+        seen.stages.lock().unwrap().len(),
+        7,
+        "every stage is reported as done"
+    );
+    // other slide parameters: only the slides (and what follows from them) are made again
+    let mut env = f.env(Some(fixed(vec![])));
+    env.slides.min_dwell_seconds = 1.0;
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(f.calls("yt-calls.log").len(), yt);
+    assert_eq!(f.calls("ff-calls.log").len(), ff + 1 + 3);
+    assert_eq!(
+        f.manifest("v").stage(StageId::Slides).extra["params"]["minDwellSeconds"],
+        1.0
+    );
+}
+
+#[test]
+fn without_a_provider_only_the_requests_are_written() {
+    let f = Fixture::new();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let dir = f.dir("v");
+    let m = f.manifest("v");
+    assert_eq!(m.stage(StageId::Summary).state, StageState::NeedsAi);
+    assert_eq!(m.stage(StageId::RemakePrompt).state, StageState::NeedsAi);
+    assert_eq!(m.stage(StageId::Summary).extra["provider"], "off");
+    assert_eq!(
+        files(&dir.join("ai")),
+        ["remake.request.md", "summary.request.md"]
+    );
+    assert!(!dir.join("summary.md").exists() && !dir.join("remake-prompt.md").exists());
+    let request = std::fs::read_to_string(dir.join("ai/remake.request.md")).unwrap();
+    assert!(
+        !request.contains("Bildsprache"),
+        "nobody takes pictures, so none are asked about"
+    );
+    // switching a provider on later finishes the two stages – and nothing else runs again
+    let calls = f.calls("ff-calls.log").len();
+    let two = "## 3. Dramaturgie\n\nx\n\n## 4. Sprache und Ton\n\ny\n";
+    let text_only = Arc::new(FixedProvider {
+        images: false,
+        ..FixedProvider::new(vec![Ok(SUMMARY.into()), Ok(two.into())])
+    });
+    let (r, _) = f.run(&f.env(Some(text_only)), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(states(&f.manifest("v")), [StageState::Done; 7]);
+    assert_eq!(f.calls("ff-calls.log").len(), calls);
+    let remake = std::fs::read_to_string(dir.join("remake-prompt.md")).unwrap();
+    assert!(remake.contains("## 5. Bildsprache\n\nNicht analysiert:"));
+}
+
+#[test]
+fn no_subtitles_means_no_transcript_and_no_ai() {
+    let f = Fixture::new();
+    std::fs::write(
+        f.bin.join("probe.txt"),
+        PROBE
+            .replace("subs|de-DE", "subs|")
+            .replace("auto|de-orig, de, en", "auto|fr, en"),
+    )
+    .unwrap();
+    let provider = fixed(vec![]);
+    let (r, _) = f.run(&f.env(Some(provider.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    let m = f.manifest("v");
+    assert_eq!(
+        states(&m),
+        [
+            StageState::Done,
+            StageState::Done,
+            StageState::Missing,
+            StageState::Done,
+            StageState::Done,
+            StageState::Skipped,
+            StageState::Skipped
+        ]
+    );
+    assert_eq!(
+        m.stage(StageId::Transcript).reason.as_deref(),
+        Some("no_subtitles")
+    );
+    assert_eq!(
+        m.stage(StageId::Summary).reason.as_deref(),
+        Some("no_transcript")
+    );
+    assert_eq!(
+        f.calls("yt-calls.log").len(),
+        2,
+        "no subtitle track was asked for"
+    );
+    assert!(provider.asked.lock().unwrap().is_empty());
+    let notes = std::fs::read_to_string(f.dir("v").join("notes.md")).unwrap();
+    assert!(notes.contains("![1](slides/0001_00-00-00.jpg)"));
+    assert!(!f.dir("v").join("transcript.md").exists());
+    // a track is listed, but the program writes no file: a failure, not "missing"
+    let g = Fixture::new();
+    g.flag("vtt", false);
+    let (r, _) = g.run(&g.env(None), "v");
+    assert_eq!(r.unwrap().unwrap().code, AppErrorCode::SubtitlesFailed);
+    assert_eq!(
+        g.manifest("v").stage(StageId::Transcript).error.as_deref(),
+        Some("subtitles_failed")
+    );
+}
+
+#[test]
+fn a_foreign_folder_is_never_touched() {
+    let f = Fixture::new();
+    let foreign = f.dir("urlaub");
+    std::fs::create_dir(&foreign).unwrap();
+    std::fs::write(foreign.join("foto.jpg"), "meins").unwrap();
+    let (r, seen) = f.run(&f.env(None), "urlaub");
+    assert_eq!(r.unwrap_err().code, AppErrorCode::TargetExists);
+    assert_eq!(files(&foreign), ["foto.jpg"]);
+    assert!(seen.stages.lock().unwrap().is_empty());
+    assert!(
+        f.calls("yt-calls.log").is_empty(),
+        "nothing went to the network"
+    );
+    // our folder, but for another URL
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let seen = Seen::default();
+    let r = run_video(
+        &f.env(None),
+        &f.target,
+        "v",
+        "https://www.youtube.com/watch?v=other",
+        &Cancel::new(),
+        &seen,
+    );
+    assert_eq!(r.unwrap_err().code, AppErrorCode::TargetExists);
+    assert_eq!(f.manifest("v").source.url, URL);
+    // a name that is no folder name, a target folder that is gone
+    assert_eq!(
+        f.run(&f.env(None), "../x").0.unwrap_err().code,
+        AppErrorCode::InvalidTargetName
+    );
+    let r = run_video(
+        &f.env(None),
+        &f.target.join("weg"),
+        "v",
+        URL,
+        &Cancel::new(),
+        &seen,
+    );
+    assert_eq!(r.unwrap_err().code, AppErrorCode::TargetDirMissing);
+}
+
+/// Cancels as soon as `file` exists.
+pub(crate) fn cancel_when(file: PathBuf, cancel: Cancel) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let until = Instant::now() + Duration::from_secs(20);
+        while !file.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cancel.cancel();
+    })
+}
+
+#[test]
+fn cancelling_the_download_leaves_no_video_and_the_next_start_goes_on() {
+    let f = Fixture::new();
+    f.flag("download-hang", true);
+    let cancel = Cancel::new();
+    let watcher = cancel_when(f.dir("v").join("video.webm.part"), cancel.clone());
+    let start = Instant::now();
+    let r = run_video(&f.env(None), &f.target, "v", URL, &cancel, &Seen::default());
+    watcher.join().unwrap();
+    assert_eq!(r.unwrap_err().code, AppErrorCode::Cancelled);
+    assert!(
+        start.elapsed() < Duration::from_secs(15),
+        "the program was ended, not waited for"
+    );
+    let dir = f.dir("v");
+    assert!(
+        !dir.join("video.webm").exists(),
+        "no half video under its final name"
+    );
+    let m = f.manifest("v");
+    assert_eq!(m.stage(StageId::Probe).state, StageState::Done);
+    assert_eq!(m.stage(StageId::Download).state, StageState::Pending);
+    assert_eq!(m.video.file, None);
+    // the next start: the probe is kept, the download runs again
+    f.flag("download-hang", false);
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let yt = f.calls("yt-calls.log");
+    assert_eq!(
+        yt.iter().filter(|c| c.contains("|id|")).count(),
+        1,
+        "one probe only"
+    );
+    assert_eq!(f.manifest("v").video.file.as_deref(), Some("video.webm"));
+}
+
+#[test]
+fn cancelling_the_slides_leaves_no_slides_folder() {
+    let f = Fixture::new();
+    f.flag("analysis-hang", true);
+    let cancel = Cancel::new();
+    let watcher = cancel_when(f.bin.join("analysis-started"), cancel.clone());
+    let r = run_video(&f.env(None), &f.target, "v", URL, &cancel, &Seen::default());
+    watcher.join().unwrap();
+    assert_eq!(r.unwrap_err().code, AppErrorCode::Cancelled);
+    let dir = f.dir("v");
+    assert!(!dir.join("slides").exists());
+    assert!(!dir.join(".tmp").exists(), "the temp folder is cleared");
+    assert!(!dir.join("notes.md").exists());
+    let m = f.manifest("v");
+    assert_eq!(
+        m.stage(StageId::Transcript).state,
+        StageState::Done,
+        "what was finished stays"
+    );
+    assert_eq!(m.stage(StageId::Slides).state, StageState::Pending);
+    f.flag("analysis-hang", false);
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(f.calls("yt-calls.log").len(), 3, "nothing was loaded twice");
+    assert_eq!(files(&dir.join("slides")).len(), 4);
+}
+
+#[test]
+fn a_failed_stage_does_not_stop_the_stages_that_do_not_need_it() {
+    let f = Fixture::new();
+    f.flag("download-fail", true);
+    let (r, seen) = f.run(&f.env(None), "v");
+    let e = r.unwrap().unwrap();
+    assert_eq!(e.code, AppErrorCode::DownloadFailed);
+    assert_eq!(e.message, "ERROR: unable to download video data");
+    let m = f.manifest("v");
+    assert_eq!(
+        states(&m),
+        [
+            StageState::Done,
+            StageState::Failed,
+            StageState::Done,
+            StageState::Skipped,
+            StageState::Skipped,
+            StageState::NeedsAi,
+            StageState::NeedsAi
+        ]
+    );
+    assert_eq!(
+        m.stage(StageId::Download).error.as_deref(),
+        Some("download_failed")
+    );
+    assert_eq!(m.stage(StageId::Slides).reason.as_deref(), Some("no_video"));
+    assert!(
+        seen.stages
+            .lock()
+            .unwrap()
+            .contains(&(StageId::Download, StageState::Failed))
+    );
+    // the next start tries the download again and finishes the rest
+    f.flag("download-fail", false);
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(
+        f.manifest("v").stage(StageId::Notes).state,
+        StageState::Done
+    );
+    // the probe fails: nothing else can run
+    let g = Fixture::new();
+    g.flag("probe-fail", true);
+    let (r, _) = g.run(&g.env(None), "v");
+    assert_eq!(
+        r.unwrap().unwrap().message,
+        "ERROR: [youtube] abc123: Video unavailable"
+    );
+    assert_eq!(states(&g.manifest("v"))[1..], [StageState::Skipped; 6]);
+    // ffmpeg fails while looking at the video
+    let h = Fixture::new();
+    h.flag("analysis-fail", true);
+    let (r, _) = h.run(&h.env(None), "v");
+    assert_eq!(r.unwrap().unwrap().code, AppErrorCode::SlidesFailed);
+    assert!(!h.dir("v").join("slides").exists());
+    let i = Fixture::new();
+    i.flag("frame-fail", true);
+    let (r, _) = i.run(&i.env(None), "v");
+    assert_eq!(r.unwrap().unwrap().code, AppErrorCode::SlidesFailed);
+    assert!(!i.dir("v").join("slides").exists() && !i.dir("v").join(".tmp").exists());
+}
+
+#[test]
+fn what_a_program_prints_never_decides_where_a_file_is() {
+    let f = Fixture::new();
+    f.flag("file-outside", true);
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(f.manifest("v").video.file.as_deref(), Some("video.webm"));
+    assert!(f.calls("ff-calls.log")[0].contains("-i video.webm"));
+}
+
+#[test]
+fn errors_and_bad_answers_of_the_ai() {
+    let f = Fixture::new();
+    let refuse = AppError::new(AppErrorCode::AiRefused, "declined", None);
+    let (r, _) = f.run(
+        &f.env(Some(fixed(vec![Err(refuse), Ok("Kein Abschnitt.".into())]))),
+        "v",
+    );
+    assert_eq!(r.unwrap().unwrap().code, AppErrorCode::AiRefused);
+    let dir = f.dir("v");
+    let m = f.manifest("v");
+    assert_eq!(
+        m.stage(StageId::Summary).error.as_deref(),
+        Some("ai_refused")
+    );
+    assert_eq!(
+        m.stage(StageId::RemakePrompt).error.as_deref(),
+        Some("ai_failed")
+    );
+    assert!(!dir.join("summary.md").exists() && !dir.join("remake-prompt.md").exists());
+    assert!(
+        dir.join("ai/summary.request.md").exists(),
+        "the request stays for reading"
+    );
+    // an answer that repeats the video word for word is no remake prompt
+    let copied = format!(
+        "{ANALYSIS}\nZitat: Willkommen zu diesem Probevideo über Ordner, hier steht die zweite Seite mit ihrem eigenen Text.\n"
+    );
+    let (r, _) = f.run(
+        &f.env(Some(fixed(vec![Ok(SUMMARY.into()), Ok(copied)]))),
+        "v",
+    );
+    let e = r.unwrap().unwrap();
+    assert_eq!(
+        (e.code, e.message.as_str()),
+        (
+            AppErrorCode::AiFailed,
+            "The answer repeats sentences of the video"
+        )
+    );
+    assert!(dir.join("summary.md").exists() && !dir.join("remake-prompt.md").exists());
+    // the third try is fine; the summary is not asked for again
+    let last = fixed(vec![Ok(ANALYSIS.into())]);
+    let (r, _) = f.run(&f.env(Some(last.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(last.asked.lock().unwrap().len(), 1);
+    assert_eq!(states(&f.manifest("v")), [StageState::Done; 7]);
+}
+
+#[test]
+fn helpers() {
+    assert_eq!(spread(3, 8), [0, 1, 2]);
+    assert_eq!(spread(91, 8), [0, 12, 25, 38, 51, 64, 77, 90]);
+    assert_eq!(spread(10, 1), [5]);
+    assert_eq!(spread(0, 8), Vec::<usize>::new());
+    assert_eq!(spread(5, 0), Vec::<usize>::new());
+    for ok in ["0001_00-00-42.jpg", "0123_01-07-05.jpg"] {
+        assert!(valid_slide_file(ok), "{ok}");
+    }
+    for bad in [
+        "../0001_00-00-42.jpg",
+        "0001_00-00-42.png",
+        "0001-00-00-42.jpg",
+        "a001_00-00-42.jpg",
+        "0001_00-00-42.jpgx",
+        "",
+    ] {
+        assert!(!valid_slide_file(bad), "{bad}");
+    }
+    // slides.json is read defensively
+    let d = tempdir().unwrap();
+    assert_eq!(read_slides(d.path()).unwrap(), Vec::<SlideInfo>::new());
+    std::fs::create_dir(d.path().join("slides")).unwrap();
+    std::fs::write(
+        d.path().join("slides/slides.json"),
+        r#"[{"n":1,"time":0.0,"pickTime":1.0,"standSeconds":2.0,"file":"0001_00-00-00.jpg","hash":"0"},
+            {"n":2,"time":3.0,"pickTime":4.0,"standSeconds":2.0,"file":"../../etc/passwd","hash":"0"}]"#,
+    )
+    .unwrap();
+    assert_eq!(read_slides(d.path()).unwrap().len(), 1);
+    std::fs::write(d.path().join("slides/slides.json"), "{").unwrap();
+    assert_eq!(
+        read_slides(d.path()).unwrap_err().code,
+        AppErrorCode::SlidesFailed
+    );
+    let p = Progress::fraction(5.0, 10.0);
+    assert_eq!(p.fraction, Some(0.5));
+    assert_eq!(Progress::fraction(5.0, 0.0).fraction, None);
+    assert_eq!(
+        serde_json::to_value(p).unwrap(),
+        serde_json::json!({ "fraction": 0.5 })
+    );
+}
+
+#[test]
+fn the_programs_of_a_run_come_from_the_search() {
+    use crate::tools::{ToolState, ToolStatus, ToolsReport};
+    let tool = |path: &str, version: &str, name: Option<&str>| ToolStatus {
+        state: ToolState::Ok,
+        version: Some(version.into()),
+        path: Some(path.into()),
+        name: name.map(str::to_string),
+        configured: false,
+    };
+    let mut report = ToolsReport {
+        yt_dlp: tool("/b/yt-dlp", "2026.11.23", None),
+        ffmpeg: tool("/b/ffmpeg", "9.1", None),
+        js_runtime: tool("/b/deno", "2.9.8", Some("deno")),
+        ..ToolsReport::default()
+    };
+    let (p, v) = programs_from(&report).unwrap();
+    assert_eq!(
+        p.js_runtime,
+        Some(("deno".to_string(), PathBuf::from("/b/deno")))
+    );
+    assert_eq!(
+        (v.yt_dlp.as_str(), v.js_runtime.as_str()),
+        ("2026.11.23", "deno 2.9.8")
+    );
+    // a runtime that is too old is not passed on; without ffmpeg nothing starts
+    report.js_runtime.state = ToolState::TooOld;
+    assert_eq!(programs_from(&report).unwrap().0.js_runtime, None);
+    report.ffmpeg.state = ToolState::Failed;
+    assert_eq!(
+        programs_from(&report).unwrap_err().code,
+        AppErrorCode::ToolMissing
+    );
+    report.ffmpeg = ToolStatus::default();
+    assert_eq!(
+        programs_from(&report).unwrap_err().message,
+        "ffmpeg was not found"
+    );
+}
+
+/// The real programs and the network – not part of `pnpm check`:
+/// `KN_E2E_TARGET=<existing folder> [KN_E2E_URL=…] cargo test real_run -- --ignored --nocapture`.
+/// Writes `<folder>/real-run/`; a second run only reads the manifest.
+#[test]
+#[ignore = "needs yt-dlp, ffmpeg and the network"]
+fn real_run() {
+    let target = PathBuf::from(std::env::var("KN_E2E_TARGET").expect("KN_E2E_TARGET"));
+    let url = std::env::var("KN_E2E_URL")
+        .unwrap_or_else(|_| "https://www.youtube.com/watch?v=nxG2eBmGImE".into());
+    let url = crate::urls::check_one(&url).unwrap();
+    let tool_env = crate::tools::env::tool_env();
+    let report = crate::tools::report(
+        &crate::tools::ToolSettings::default(),
+        &crate::tools::path_dirs(&tool_env),
+        &tool_env,
+        crate::tools::today_days(),
+    );
+    let (programs, tool_versions) = programs_from(&report).unwrap();
+    let env = Env {
+        programs,
+        child_env: proc::child_env(&tool_env),
+        app_version: "0.1.0".into(),
+        tool_versions,
+        max_height: 1080,
+        slides: SlideParams::default(),
+        ai_language: AiLanguage::Video,
+        ai_images: true,
+        ai_model: "claude-opus-5-5".into(),
+        provider: None,
+        production_rules: String::new(),
+    };
+    let seen = Seen::default();
+    let start = Instant::now();
+    let r = run_video(&env, &target, "real-run", &url, &Cancel::new(), &seen);
+    println!(
+        "{:?} in {:.0}s; stages {:?}",
+        r,
+        start.elapsed().as_secs_f64(),
+        seen.stages.lock().unwrap()
+    );
+    let m = manifest::load(&target.join("real-run")).unwrap().unwrap();
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&m.stages)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.contains("\"") || l.len() < 120)
+            .take(60)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    assert_eq!(r.unwrap(), None);
+    assert!(
+        m.is_done(StageId::Download) && m.is_done(StageId::Slides) && m.is_done(StageId::Notes)
+    );
+}

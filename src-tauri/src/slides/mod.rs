@@ -334,11 +334,11 @@ pub fn slide_infos(picks: &[Pick]) -> Vec<SlideInfo> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A page: a flat background with a "heading" and `blocks` boxes of "content" below it.
-    fn page(heading: u8, blocks: usize) -> Vec<u8> {
+    pub(crate) fn page(heading: u8, blocks: usize) -> Vec<u8> {
         let mut f = vec![40u8; FRAME_BYTES];
         // every heading has its own pattern of bars in the upper rows
         for y in 4..12 {
@@ -383,7 +383,7 @@ mod tests {
         d.finish()
     }
 
-    fn standing(frame: &[u8], n: usize) -> Vec<Vec<u8>> {
+    pub(crate) fn standing(frame: &[u8], n: usize) -> Vec<Vec<u8>> {
         (0..n).map(|i| moved(frame, i as u8)).collect()
     }
 

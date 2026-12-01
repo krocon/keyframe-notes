@@ -1,0 +1,403 @@
+//! The provider `claudeCli`: the local Claude CLI as a plain text tool (design 001 E5).
+//!
+//! The CLI is an agent, and what it is given is foreign text. So it runs
+//! - without a shell, in an **empty temp folder**, with the request on stdin,
+//! - with `--tools ""` (no built-in tools), `--strict-mcp-config` (no MCP servers),
+//!   `--setting-sources ""` (no settings of the user or a project) and our own system prompt,
+//! - and it is **ended at once** when its first event (`init`) names a tool or an MCP server
+//!   after all – checked on every run, not assumed.
+//!
+//! Text only: no pictures. What it prints is hostile like any output: lines are bounded
+//! and parsed as JSON; only the text of the final `result` event is used.
+
+use super::{AiProvider, AiRequest};
+use crate::error::{AppError, AppErrorCode};
+use crate::proc::{self, Cancel, Lines, Run};
+use crate::text::{clean_line, new_marker};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::time::Duration;
+
+const MAX_LINE: usize = 4 * 1024 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(900);
+
+pub struct ClaudeCli {
+    pub program: PathBuf,
+    /// A model id for `--model` (checked by the settings), or none for the CLI's default.
+    pub model: Option<String>,
+    pub child_env: Vec<(String, String)>,
+}
+
+/// The arguments: everything that could give the model a tool is switched off.
+pub fn args(system: &str, model: Option<&str>) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-p",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--setting-sources",
+        "",
+        "--no-session-persistence",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--system-prompt",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    a.push(system.to_string());
+    if let Some(m) = model.filter(|m| crate::settings::valid_model(m)) {
+        a.push("--model".into());
+        a.push(m.to_string());
+    }
+    a
+}
+
+/// What one line of the CLI's output means.
+#[derive(Debug, PartialEq)]
+pub enum Event {
+    /// The first event: are there really no tools?
+    Init {
+        safe: bool,
+    },
+    Result(Result<String, String>),
+    Other,
+}
+
+pub fn parse_event(line: &str) -> Event {
+    let Ok(v) = serde_json::from_str::<Value>(line) else {
+        return Event::Other;
+    };
+    let empty = |key: &str| {
+        v.get(key)
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+    };
+    match (
+        v.get("type").and_then(Value::as_str),
+        v.get("subtype").and_then(Value::as_str),
+    ) {
+        (Some("system"), Some("init")) => Event::Init {
+            // a missing list is not an empty list
+            safe: empty("tools") && empty("mcp_servers"),
+        },
+        (Some("result"), _) => {
+            let text = v.get("result").and_then(Value::as_str).unwrap_or("");
+            if v.get("is_error").and_then(Value::as_bool) == Some(false) && !text.trim().is_empty()
+            {
+                Event::Result(Ok(text.to_string()))
+            } else {
+                Event::Result(Err(clean_line(text, 300)))
+            }
+        }
+        _ => Event::Other,
+    }
+}
+
+fn fail(code: AppErrorCode, message: impl Into<String>) -> AppError {
+    AppError::new(code, message, None)
+}
+
+impl AiProvider for ClaudeCli {
+    fn id(&self) -> &'static str {
+        "claudeCli"
+    }
+
+    fn takes_images(&self) -> bool {
+        false
+    }
+
+    fn complete(&self, request: &AiRequest, cancel: &Cancel) -> Result<String, AppError> {
+        cancel.check()?;
+        // an empty folder of its own: nothing to read, nothing to find
+        let dir = std::env::temp_dir().join(format!("keyframe-notes-{}", new_marker()));
+        std::fs::create_dir(&dir).map_err(|e| AppError::from_io(&e, &dir))?;
+        let args = args(&request.system, self.model.as_deref());
+        // ends the CLI alone – the job goes on and reports the error
+        let step = cancel.child();
+        let mut lines = Lines::new(MAX_LINE);
+        let mut safe: Option<bool> = None;
+        let mut result: Option<Result<String, String>> = None;
+        let mut take = |line: &str| match parse_event(line) {
+            Event::Init { safe: s } => {
+                safe.get_or_insert(s);
+                if !s {
+                    step.cancel();
+                }
+            }
+            // an answer before the check is no answer
+            Event::Result(r) if safe == Some(true) => result = Some(r),
+            Event::Result(_) => step.cancel(),
+            Event::Other => {}
+        };
+        let ran = proc::run(
+            &Run {
+                program: &self.program,
+                args: &args,
+                cwd: &dir,
+                env: &self.child_env,
+                stdin: Some(request.text.as_bytes()),
+                timeout: Some(TIMEOUT),
+            },
+            &step,
+            &mut |bytes| lines.push(bytes, &mut take),
+        );
+        lines.finish(&mut take);
+        let _ = std::fs::remove_dir_all(&dir);
+        // the job itself was cancelled
+        cancel.check()?;
+        if safe == Some(false) || (safe.is_none() && step.is_cancelled()) {
+            return Err(fail(
+                AppErrorCode::AiUnsafeCli,
+                "The Claude CLI reported tools or MCP servers, or answered before saying what it has",
+            ));
+        }
+        let done = ran?;
+        match result {
+            Some(Ok(text)) => Ok(text),
+            Some(Err(message)) => Err(fail(
+                AppErrorCode::AiFailed,
+                format!("The Claude CLI reported an error: {message}"),
+            )),
+            None if safe.is_none() => Err(fail(
+                AppErrorCode::AiUnsafeCli,
+                "The Claude CLI did not say which tools it has",
+            )),
+            None => Err(fail(
+                AppErrorCode::AiFailed,
+                format!(
+                    "The Claude CLI gave no answer: {}",
+                    crate::ytdlp::error_text(&done.stderr)
+                ),
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_that_could_give_the_model_a_tool_is_off() {
+        let a = args("Du bist ein Textwerkzeug.", Some("claude-opus-5-5"));
+        assert_eq!(
+            a,
+            [
+                "-p",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--setting-sources",
+                "",
+                "--no-session-persistence",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--system-prompt",
+                "Du bist ein Textwerkzeug.",
+                "--model",
+                "claude-opus-5-5"
+            ]
+        );
+        for never in [
+            "--dangerously-skip-permissions",
+            "--allow-dangerously-skip-permissions",
+            "--add-dir",
+            "--mcp-config",
+            "--allowedTools",
+        ] {
+            assert!(!a.iter().any(|x| x == never), "{never}");
+        }
+        assert_eq!(args("s", None).len(), 12);
+        assert_eq!(
+            args("s", Some("--dangerously-skip-permissions")).len(),
+            12,
+            "a model that is no model id is dropped"
+        );
+    }
+
+    #[test]
+    fn events_are_read_strictly() {
+        let init = |tools: &str, mcp: &str| {
+            format!(
+                r#"{{"type":"system","subtype":"init","tools":{tools},"mcp_servers":{mcp},"model":"x"}}"#
+            )
+        };
+        assert_eq!(parse_event(&init("[]", "[]")), Event::Init { safe: true });
+        assert_eq!(
+            parse_event(&init(r#"["Bash"]"#, "[]")),
+            Event::Init { safe: false }
+        );
+        assert_eq!(
+            parse_event(&init("[]", r#"[{"name":"x"}]"#)),
+            Event::Init { safe: false }
+        );
+        assert_eq!(
+            parse_event(r#"{"type":"system","subtype":"init"}"#),
+            Event::Init { safe: false },
+            "no list is not an empty list"
+        );
+        assert_eq!(
+            parse_event(r#"{"type":"system","subtype":"init","tools":"none","mcp_servers":[]}"#),
+            Event::Init { safe: false }
+        );
+        assert_eq!(
+            parse_event(
+                r#"{"type":"result","subtype":"success","is_error":false,"result":"Antwort"}"#
+            ),
+            Event::Result(Ok("Antwort".into()))
+        );
+        assert_eq!(
+            parse_event(r#"{"type":"result","is_error":true,"result":"Credit balance\ntoo low"}"#),
+            Event::Result(Err("Credit balance too low".into()))
+        );
+        assert_eq!(
+            parse_event(r#"{"type":"result","is_error":false,"result":" "}"#),
+            Event::Result(Err(String::new()))
+        );
+        assert_eq!(parse_event(r#"{"type":"assistant"}"#), Event::Other);
+        assert_eq!(parse_event("kein json"), Event::Other);
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use super::super::*;
+        use std::os::unix::fs::PermissionsExt;
+        use tempfile::tempdir;
+
+        const INIT_OK: &str = r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#;
+
+        fn cli(dir: &std::path::Path, body: &str) -> ClaudeCli {
+            let p = dir.join("claude");
+            std::fs::write(&p, format!("#!/bin/sh\nhere=$(dirname \"$0\")\n{body}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            ClaudeCli {
+                program: p,
+                model: None,
+                child_env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            }
+        }
+
+        fn request() -> AiRequest {
+            AiRequest {
+                system: "System".into(),
+                text: "Die Anfrage\nmit zwei Zeilen".into(),
+                images: vec![],
+                max_tokens: 100,
+            }
+        }
+
+        #[test]
+        fn the_request_goes_in_on_stdin_and_the_result_comes_back() {
+            let d = tempdir().unwrap();
+            let c = cli(
+                d.path(),
+                &format!(
+                    "pwd > \"$here/cwd\"; ls -A | wc -l > \"$here/entries\"; printf '%s\\n' \"$@\" > \"$here/args\"; cat > \"$here/stdin\"\n\
+echo '{INIT_OK}'\necho 'noise'\necho '{{\"type\":\"assistant\"}}'\n\
+printf '%s\\n' '{{\"type\":\"result\",\"is_error\":false,\"result\":\"## Kernaussage\\n\\nText.\"}}'"
+                ),
+            );
+            let answer = c.complete(&request(), &Cancel::new()).unwrap();
+            assert_eq!(answer, "## Kernaussage\n\nText.");
+            assert_eq!(
+                std::fs::read_to_string(d.path().join("stdin")).unwrap(),
+                "Die Anfrage\nmit zwei Zeilen"
+            );
+            let args = std::fs::read_to_string(d.path().join("args")).unwrap();
+            assert!(args.starts_with("-p\n--tools\n\n--strict-mcp-config\n"));
+            // it ran in an empty folder of its own, which is gone again
+            let cwd = std::fs::read_to_string(d.path().join("cwd")).unwrap();
+            assert!(cwd.contains("keyframe-notes-KN"));
+            assert_eq!(
+                std::fs::read_to_string(d.path().join("entries"))
+                    .unwrap()
+                    .trim(),
+                "0"
+            );
+            assert!(!std::path::Path::new(cwd.trim()).exists());
+            assert_eq!((c.id(), c.takes_images()), ("claudeCli", false));
+        }
+
+        #[test]
+        fn a_cli_with_tools_is_ended_at_once() {
+            let d = tempdir().unwrap();
+            let c = cli(
+                d.path(),
+                "cat > /dev/null\necho '{\"type\":\"system\",\"subtype\":\"init\",\"tools\":[\"Bash\",\"Read\"],\"mcp_servers\":[]}'\nsleep 30\n\
+echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"zu spät\"}'",
+            );
+            let start = std::time::Instant::now();
+            let e = c.complete(&request(), &Cancel::new()).unwrap_err();
+            assert_eq!(e.code, AppErrorCode::AiUnsafeCli);
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "it was not waited for"
+            );
+            // an answer without the first event is not trusted either
+            let c = cli(
+                d.path(),
+                "cat > /dev/null\necho '{\"type\":\"result\",\"is_error\":false,\"result\":\"ohne init\"}'",
+            );
+            assert_eq!(
+                c.complete(&request(), &Cancel::new()).unwrap_err().code,
+                AppErrorCode::AiUnsafeCli
+            );
+        }
+
+        #[test]
+        fn errors_of_the_cli_and_a_cancel() {
+            let d = tempdir().unwrap();
+            let c = cli(
+                d.path(),
+                &format!(
+                    "cat > /dev/null\necho '{INIT_OK}'\necho '{{\"type\":\"result\",\"is_error\":true,\"result\":\"Not logged in\"}}'"
+                ),
+            );
+            let e = c.complete(&request(), &Cancel::new()).unwrap_err();
+            assert_eq!(
+                (e.code, e.message.as_str()),
+                (
+                    AppErrorCode::AiFailed,
+                    "The Claude CLI reported an error: Not logged in"
+                )
+            );
+            let c = cli(
+                d.path(),
+                &format!("cat > /dev/null\necho '{INIT_OK}'\necho 'ERROR: boom' >&2\nexit 1"),
+            );
+            let e = c.complete(&request(), &Cancel::new()).unwrap_err();
+            assert_eq!(e.message, "The Claude CLI gave no answer: ERROR: boom");
+            let c = cli(d.path(), "cat > /dev/null\nexit 0");
+            assert_eq!(
+                c.complete(&request(), &Cancel::new()).unwrap_err().code,
+                AppErrorCode::AiUnsafeCli
+            );
+            let c = cli(
+                d.path(),
+                &format!("cat > /dev/null\necho '{INIT_OK}'\nsleep 30"),
+            );
+            let cancel = Cancel::new();
+            let c2 = cancel.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                c2.cancel();
+            });
+            assert_eq!(
+                c.complete(&request(), &cancel).unwrap_err().code,
+                AppErrorCode::Cancelled
+            );
+            let gone = ClaudeCli {
+                program: d.path().join("nicht-da"),
+                model: None,
+                child_env: vec![],
+            };
+            assert_eq!(
+                gone.complete(&request(), &Cancel::new()).unwrap_err().code,
+                AppErrorCode::ToolMissing
+            );
+        }
+    }
+}

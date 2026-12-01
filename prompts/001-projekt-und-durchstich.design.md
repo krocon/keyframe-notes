@@ -391,4 +391,11 @@ Neue Abhängigkeiten (mit Begründung nach `docs/architecture.md`): `url`, `rfd`
       65 neue Tests. Die Erkennung in Rust liefert auf den Bildern des Testvideos 169 Abschnitte und 90 Slides
       (Messskript: 169 und 91). Ein Spurname gilt jetzt nur als Sprachkürzel aus Wörtern mit einzelnen Bindestrichen
       (ein Test fand `--exec` als „gültig“).
-- [ ] Phase 2b · [ ] 3a · [ ] 3b · [ ] 4 · [ ] 5 · [ ] 6
+- [x] Phase 2b: `proc` (Programme ohne Shell, Abbruch, Zeitlimit), `pipeline` (sieben Stufen, Überspringen,
+      keine halben Enddateien), `jobs` (ein Job zur Zeit, Ereignisse), Anbieter `anthropic` und `claudeCli`,
+      `secrets` (Schlüsselbund), `result` (Texte per Art, Bilder über Tokens), 15 neue Commands, Schema `knslide`.
+      125 Rust-Tests grün; dazu ein Lauf mit den echten Programmen (`real_run`, ignoriert): Testvideo in 115 s,
+      90 Slides, Spur `de-DE`. Abweichungen vom Entwurf: `ai.fallbacks` ist eine eigene Einstellung; die
+      Fallbacks gehen nur an Modelle, die sie kennen (Opus 5.x, Sonnet 5.5, Fable 5.x); ein Nachbau-Prompt, der
+      zehn Wörter des Sprechtexts am Stück wiederholt, wird verworfen (`ai_failed`).
+- [ ] Phase 3a · [ ] 3b · [ ] 4 · [ ] 5 · [ ] 6

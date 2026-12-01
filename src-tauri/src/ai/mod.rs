@@ -2,9 +2,12 @@
 //! What a provider answers is text for a `.md` file and nothing else: never a path, an
 //! argument, a command or markup for the window.
 
+pub mod anthropic;
+pub mod claude_cli;
 pub mod request;
 
 use crate::error::AppError;
+use crate::proc::Cancel;
 
 /// One request. `text` already holds everything foreign between two marker lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,17 +19,13 @@ pub struct AiRequest {
     pub max_tokens: u32,
 }
 
-/// Somebody who answers a request. `cancelled` is asked while waiting.
+/// Somebody who answers a request. Waiting ends when `cancel` is cancelled.
 pub trait AiProvider: Send + Sync {
     /// The name for the manifest (`anthropic`, `claudeCli` …).
     fn id(&self) -> &'static str;
     /// Whether pictures can be sent along.
     fn takes_images(&self) -> bool;
-    fn complete(
-        &self,
-        request: &AiRequest,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<String, AppError>;
+    fn complete(&self, request: &AiRequest, cancel: &Cancel) -> Result<String, AppError>;
 }
 
 /// A provider with fixed answers, for tests: it answers the requests in order and
@@ -56,7 +55,7 @@ impl AiProvider for FixedProvider {
         self.images
     }
 
-    fn complete(&self, request: &AiRequest, _: &dyn Fn() -> bool) -> Result<String, AppError> {
+    fn complete(&self, request: &AiRequest, _: &Cancel) -> Result<String, AppError> {
         self.asked.lock().unwrap().push(request.clone());
         let mut answers = self.answers.lock().unwrap();
         if answers.is_empty() {

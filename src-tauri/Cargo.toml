@@ -25,6 +25,21 @@ url = "2.5"
 # APFS – already in the tree (url → idna)
 icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 
+# AI provider "anthropic": reqwest is in the tree already (tauri, same version); only TLS (our
+# rustls/ring configuration checked by the OS, no aws-lc, no OpenSSL) and the system proxy are added
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
+# wait for an answer and for a cancel at the same time – already in the tree (tauri)
+tokio = { version = "1", features = ["time", "macros"] }
+# pictures in an AI request – already in the tree (tauri)
+base64 = "0.22"
+# the API key: only in the keychain of the system, wiped from memory when dropped
+keyring-core = "1"
+zeroize = "1.9"
+# "Choose…" for the target folder: one native dialog behind one command (design 001 E2)
+rfd = "0.18"
+
 [dev-dependencies]
 tempfile = "3"
 
@@ -34,9 +49,17 @@ libc = "0.2"
 
 # Job Objects: end a child with everything it started
 [target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { version = "1.1", default-features = false }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_System_JobObjects",
   "Win32_System_Threading",
 ] }
+
+# the keychain of each OS
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }

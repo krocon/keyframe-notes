@@ -61,6 +61,10 @@ Kopiert und angepasst, nicht als Abhängigkeit eingebunden. Quelle:
 | `src-tauri/src/slides/phash.rs` | `src-tauri/src/duplicates/phash.rs` | nur `phash_of_grey` und `hamming`, ohne die Gruppierung |
 | `src-tauri/src/fs_atomic.rs` | `src-tauri/src/fs_atomic.rs` | ohne `backup_copy` |
 | `src-tauri/src/ytdlp.rs` (Muster: `--opt=wert`, URL nach `--`, Zeilen hinter einer Zufallsmarke, `error_text`) | `url_download/args.rs`, `progress.rs` | Inhalt neu: ein Feld je Protokollzeile, feste Namensvorlage, keine Vorlagen-Datei |
+| `src-tauri/src/proc.rs` (Lesen über Threads, Abbruch, `child_env`) | `jobs/download.rs`, `jobs/shell.rs` | ein Aufruf `run` für alle Programme, Zeitlimit, stdin |
+| `src-tauri/src/secrets.rs` | `secret.rs`, `remote/credentials.rs` | ein Konto je Anbieter statt je Profil |
+| `src-tauri/src/ai/anthropic.rs` (TLS-Konfiguration, begrenztes Lesen der Antwort) | `update_check.rs` | POST statt GET, keine Weiterleitungen, Wiederholung bei 429/5xx |
+| `src-tauri/src/result.rs` (Bilder über Tokens) | `preview/` (Schema `fnfpreview`) | Schema `knslide`, Tokens je geladenem Ordner |
 | `src-tauri/src/text.rs` (`new_marker`, Bereinigen) | `shell/env.rs::new_marker`, `url_download/progress.rs::clean_text` | Marke mit 32 Hex-Zeichen |
 
 Weitere Bausteine, die der Durchstich übernehmen wird (URL-Prüfung, Argument-Arrays, Fortschrittszeilen hinter
@@ -95,6 +99,12 @@ Noch nicht installiert, aber verbindlich für Prompt 001 (kommen mit Phase 3): `
 | `serde`, `serde_json` | DTOs über die Grenze, Manifest, Einstellungen |
 | `url` | URLs parsen statt mit einem Muster zu raten – schon im Baum (tauri) |
 | `icu_normalizer` | NFC-Schlüssel für Targetnamen: „ü“ in zwei Unicode-Formen ist auf APFS derselbe Ordner – schon im Baum (url → idna) |
+| `reqwest` (`rustls-no-provider`, `system-proxy`), `rustls` (ring), `rustls-platform-verifier` | Anbieter `anthropic`: HTTPS mit der Zertifikatsprüfung des Systems, ohne OpenSSL und ohne aws-lc – `reqwest` ist schon im Baum (tauri) |
+| `tokio` (`time`, `macros`) | auf Antwort und Abbruch zugleich warten – schon im Baum (tauri) |
+| `base64` | Bilder in einer KI-Anfrage – schon im Baum (tauri) |
+| `keyring-core` + `apple-native-keyring-store` / `windows-native-keyring-store` / `dbus-secret-service-keyring-store` | der API-Schlüssel liegt nur im Schlüsselbund des Systems |
+| `zeroize` | ein Geheimnis wird beim Freigeben aus dem Speicher gelöscht |
+| `rfd` | „Wählen…“: der native Ordnerdialog hinter genau einem Command (Design 001 E2) – statt `tauri-plugin-dialog`, das `tauri-plugin-fs` mitbrächte |
 | `libc` (nur Unix) | `setsid`/`killpg`: ein Kindprozess mit allem, was er startet, beenden |
 | `windows-sys` (nur Windows) | Job Object für dasselbe unter Windows |
 | `tempfile` (nur Tests) | Testordner und Fake-Programme |

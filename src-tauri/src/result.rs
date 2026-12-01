@@ -1,0 +1,507 @@
+//! What the window shows of a finished (or half finished) video: its stages, its slides and
+//! its texts. The window names things **by kind** (`summary`, slide number) – every path is
+//! built here from TARGET + target name + a fixed file name.
+//!
+//! Slide pictures reach the window through the scheme `knslide` and a random token per
+//! picture; a token only ever leads to a slide file of a folder that was loaded.
+//! The mechanism follows Files and Folders (`preview/`, scheme `fnfpreview`).
+
+use crate::error::{AppError, AppErrorCode};
+use crate::manifest::{self, StageId, StageState};
+use crate::notes::Numbers;
+use crate::pipeline::{self, MAX_TEXT_FILE, valid_slide_file};
+use crate::target;
+use crate::text::new_marker;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub const SCHEME: &str = "knslide";
+pub const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+/// Folders whose tokens are kept (the oldest are forgotten first).
+const MAX_FOLDERS: usize = 8;
+
+/// The texts of a video folder. Keep in sync with `ArtefactKind` in
+/// `src/app/core/results/results.models.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtefactKind {
+    Notes,
+    Transcript,
+    Summary,
+    RemakePrompt,
+    SummaryRequest,
+    RemakeRequest,
+}
+
+impl ArtefactKind {
+    pub const ALL: [ArtefactKind; 6] = [
+        ArtefactKind::Notes,
+        ArtefactKind::Transcript,
+        ArtefactKind::Summary,
+        ArtefactKind::RemakePrompt,
+        ArtefactKind::SummaryRequest,
+        ArtefactKind::RemakeRequest,
+    ];
+
+    /// The fixed place of the file inside the folder of a video.
+    pub fn file(self, dir: &Path) -> PathBuf {
+        match self {
+            ArtefactKind::Notes => dir.join("notes.md"),
+            ArtefactKind::Transcript => dir.join("transcript.md"),
+            ArtefactKind::Summary => dir.join("summary.md"),
+            ArtefactKind::RemakePrompt => dir.join("remake-prompt.md"),
+            ArtefactKind::SummaryRequest => dir.join("ai").join("summary.request.md"),
+            ArtefactKind::RemakeRequest => dir.join("ai").join("remake.request.md"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StageView {
+    pub state: StageState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The error code of a failed stage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideView {
+    pub n: usize,
+    pub time: f64,
+    pub stand_seconds: f64,
+    /// `knslide://localhost/<token>` – shown as an image, never taken apart.
+    pub image_url: String,
+    /// The text spoken while the slide stands.
+    pub text: String,
+}
+
+/// Keep in sync with `VideoResult` in `src/app/core/results/results.models.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoResult {
+    pub target_name: String,
+    pub url: String,
+    pub title: String,
+    pub channel: String,
+    pub duration_seconds: f64,
+    pub language: Option<String>,
+    pub stages: HashMap<StageId, StageView>,
+    pub slides: Vec<SlideView>,
+    pub numbers: Option<Numbers>,
+    /// The texts that exist.
+    pub artefacts: Vec<ArtefactKind>,
+}
+
+/// The tokens of the slide pictures, in memory only.
+#[derive(Default)]
+pub struct SlideTokens {
+    inner: Mutex<TokenMap>,
+}
+
+#[derive(Default)]
+struct TokenMap {
+    by_token: HashMap<String, PathBuf>,
+    /// Folder → its tokens, oldest folder first.
+    folders: VecDeque<(PathBuf, Vec<String>)>,
+}
+
+impl SlideTokens {
+    /// New tokens for the slide files of `dir`; its older ones stop working.
+    fn issue(&self, dir: &Path, files: &[PathBuf]) -> Vec<String> {
+        let mut m = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = m.folders.iter().position(|(d, _)| d == dir) {
+            let (_, old) = m.folders.remove(i).unwrap_or_default();
+            for t in old {
+                m.by_token.remove(&t);
+            }
+        }
+        while m.folders.len() >= MAX_FOLDERS {
+            if let Some((_, old)) = m.folders.pop_front() {
+                for t in old {
+                    m.by_token.remove(&t);
+                }
+            }
+        }
+        let tokens: Vec<String> = files.iter().map(|_| new_marker()).collect();
+        for (t, f) in tokens.iter().zip(files) {
+            m.by_token.insert(t.clone(), f.clone());
+        }
+        m.folders.push_back((dir.to_path_buf(), tokens.clone()));
+        tokens
+    }
+
+    fn file(&self, token: &str) -> Option<PathBuf> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .by_token
+            .get(token)
+            .cloned()
+    }
+
+    /// The bytes of the picture behind the path of a request (`/<token>`).
+    pub fn serve(&self, request_path: &str) -> Option<Vec<u8>> {
+        let token = request_path.trim_start_matches('/');
+        let file = self.file(token)?;
+        let f = std::fs::File::open(&file).ok()?;
+        if !f.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        f.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 <= MAX_IMAGE_BYTES).then_some(bytes)
+    }
+}
+
+/// The address of a token for the WebView of this system.
+pub fn image_url(token: &str) -> String {
+    if cfg!(any(windows, target_os = "android")) {
+        format!("http://{SCHEME}.localhost/{token}")
+    } else {
+        format!("{SCHEME}://localhost/{token}")
+    }
+}
+
+fn folder(target_dir: &str, name: &str) -> Result<PathBuf, AppError> {
+    let base = Path::new(target_dir);
+    if !base.is_absolute() {
+        return Err(AppError::new(
+            AppErrorCode::TargetDirMissing,
+            "The target folder is missing",
+            None,
+        ));
+    }
+    target::folder(base, name).ok_or_else(|| {
+        AppError::new(
+            AppErrorCode::InvalidTargetName,
+            "The target name is not valid",
+            None,
+        )
+    })
+}
+
+/// What is in the folder of a video. `Ok(None)`: no folder of ours with this name.
+pub fn load_result(
+    target_dir: &str,
+    name: &str,
+    tokens: &SlideTokens,
+) -> Result<Option<VideoResult>, AppError> {
+    let dir = folder(target_dir, name)?;
+    if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        return Ok(None);
+    }
+    let Some(m) = manifest::load(&dir)? else {
+        return Ok(None);
+    };
+    let transcript = if m.is_done(StageId::Transcript) {
+        pipeline::read_transcript(&dir).ok().flatten()
+    } else {
+        None
+    };
+    let infos = if m.is_done(StageId::Slides) {
+        pipeline::read_slides(&dir).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let files: Vec<PathBuf> = infos
+        .iter()
+        .map(|s| dir.join("slides").join(&s.file))
+        .collect();
+    let issued = tokens.issue(&dir, &files);
+    let segments = transcript.as_ref().map_or(&[][..], |t| &t.segments);
+    let (_, texts) = crate::notes::texts_per_slide(&infos, segments);
+    let slides = infos
+        .iter()
+        .zip(issued)
+        .zip(texts)
+        .map(|((s, token), text)| SlideView {
+            n: s.n,
+            time: s.time,
+            stand_seconds: s.stand_seconds,
+            image_url: image_url(&token),
+            text,
+        })
+        .collect();
+    let stages = StageId::ALL
+        .iter()
+        .map(|id| {
+            let r = m.stage(*id);
+            (
+                *id,
+                StageView {
+                    state: r.state,
+                    reason: r.reason.clone(),
+                    error: r.error.clone(),
+                },
+            )
+        })
+        .collect();
+    let numbers = (transcript.is_some() || !infos.is_empty())
+        .then(|| pipeline::numbers_of(&m, transcript.as_ref(), &infos));
+    Ok(Some(VideoResult {
+        target_name: name.to_string(),
+        url: m.source.url.clone(),
+        title: m.video.title.clone(),
+        channel: m.video.channel.clone(),
+        duration_seconds: m.video.duration_seconds,
+        language: m.video.language.clone(),
+        stages,
+        slides,
+        numbers,
+        artefacts: ArtefactKind::ALL
+            .into_iter()
+            .filter(|k| k.file(&dir).is_file())
+            .collect(),
+    }))
+}
+
+/// One of the texts of a video folder (at most 4 MiB, UTF-8 with replacement characters).
+pub fn read_artefact(target_dir: &str, name: &str, kind: ArtefactKind) -> Result<String, AppError> {
+    let dir = folder(target_dir, name)?;
+    // only a folder of ours is read
+    if manifest::load(&dir)?.is_none() {
+        return Err(AppError::new(
+            AppErrorCode::NotFound,
+            "No folder of ours with this name",
+            Some(&dir),
+        ));
+    }
+    let file = kind.file(&dir);
+    let f = std::fs::File::open(&file).map_err(|e| AppError::from_io(&e, &file))?;
+    if !f
+        .metadata()
+        .map_err(|e| AppError::from_io(&e, &file))?
+        .is_file()
+    {
+        return Err(AppError::new(
+            AppErrorCode::NotFound,
+            "Not a file",
+            Some(&file),
+        ));
+    }
+    let mut bytes = Vec::new();
+    f.take(MAX_TEXT_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| AppError::from_io(&e, &file))?;
+    if bytes.len() as u64 > MAX_TEXT_FILE {
+        return Err(AppError::new(
+            AppErrorCode::TooMany,
+            "The file is too large",
+            Some(&file),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The folder "Show folder" opens: the folder of a video when it exists, else TARGET.
+pub fn folder_to_show(target_dir: &str, name: Option<&str>) -> Result<PathBuf, AppError> {
+    let base = Path::new(target_dir);
+    if !base.is_absolute() || !base.is_dir() {
+        return Err(AppError::new(
+            AppErrorCode::TargetDirMissing,
+            "The target folder is missing",
+            None,
+        ));
+    }
+    Ok(name
+        .and_then(|n| target::folder(base, n))
+        .filter(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir()))
+        .unwrap_or_else(|| base.to_path_buf()))
+}
+
+/// Whether a slide file name inside a manifest's folder is one of ours (for the scheme).
+pub fn is_slide(name: &str) -> bool {
+    valid_slide_file(name)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::pipeline::tests::{ANALYSIS, Fixture, SUMMARY, URL, fixed};
+    use crate::pipeline::{Progress, Reporter, run_video};
+    use crate::proc::Cancel;
+
+    struct Quiet;
+    impl Reporter for Quiet {
+        fn stage(&self, _: StageId, _: StageState, _: Option<Progress>, _: Option<&AppError>) {}
+        fn video(&self, _: &str, _: f64) {}
+    }
+
+    fn finished() -> Fixture {
+        let f = Fixture::new();
+        let env = f.env(Some(fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())])));
+        assert_eq!(
+            run_video(&env, &f.target, "v ü", URL, &Cancel::new(), &Quiet).unwrap(),
+            None
+        );
+        f
+    }
+
+    #[test]
+    fn a_finished_video() {
+        let f = finished();
+        let t = f.target.to_string_lossy().into_owned();
+        let tokens = SlideTokens::default();
+        let r = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+        assert_eq!(
+            (r.target_name.as_str(), r.url.as_str(), r.title.as_str()),
+            ("v ü", URL, "Ein Probe-Video | mit Strich")
+        );
+        assert_eq!(r.duration_seconds, 9.0);
+        assert_eq!(r.stages.len(), 7);
+        assert!(r.stages.values().all(|s| s.state == StageState::Done));
+        assert_eq!(r.artefacts, ArtefactKind::ALL);
+        let n = r.numbers.as_ref().unwrap();
+        assert_eq!((n.words, n.slides, n.mean_stand_seconds), (24, 3, 3.0));
+        assert_eq!(r.slides.len(), 3);
+        assert_eq!(
+            (r.slides[1].n, r.slides[1].time, r.slides[1].stand_seconds),
+            (2, 3.0, 3.0)
+        );
+        assert_eq!(
+            r.slides[1].text,
+            "hier steht die zweite Seite mit ihrem eigenen Text."
+        );
+        // the picture comes through its token – and only through it
+        let url = &r.slides[0].image_url;
+        let token = url.rsplit('/').next().unwrap();
+        assert!(
+            url.starts_with("knslide://localhost/KN")
+                || url.starts_with("http://knslide.localhost/KN")
+        );
+        assert_eq!(
+            tokens.serve(&format!("/{token}")).unwrap(),
+            b"JPEG .tmp/slides/0001_00-00-00.jpg"
+        );
+        for bad in [
+            "/",
+            "/KN00",
+            "/../../etc/passwd",
+            "/slides/0001_00-00-00.jpg",
+            "",
+        ] {
+            assert_eq!(tokens.serve(bad), None, "{bad}");
+        }
+        // loading again: new tokens, the old ones stop working
+        let again = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+        assert_ne!(again.slides[0].image_url, r.slides[0].image_url);
+        assert_eq!(tokens.serve(&format!("/{token}")), None);
+        // the wire format
+        let json = serde_json::to_value(&again).unwrap();
+        assert_eq!(json["stages"]["remakePrompt"]["state"], "done");
+        assert_eq!(json["slides"][0]["standSeconds"], 3.0);
+        assert_eq!(json["numbers"]["wordsPerMinute"], 160.0);
+        assert_eq!(json["artefacts"][3], "remakePrompt");
+    }
+
+    #[test]
+    fn texts_are_named_by_kind_never_by_path() {
+        let f = finished();
+        let t = f.target.to_string_lossy().into_owned();
+        assert_eq!(
+            read_artefact(&t, "v ü", ArtefactKind::Summary).unwrap(),
+            SUMMARY
+        );
+        assert!(
+            read_artefact(&t, "v ü", ArtefactKind::Notes)
+                .unwrap()
+                .contains("![1](slides/0001_00-00-00.jpg)")
+        );
+        assert!(
+            read_artefact(&t, "v ü", ArtefactKind::RemakeRequest)
+                .unwrap()
+                .starts_with("# System")
+        );
+        let kind: ArtefactKind = serde_json::from_str("\"remakePrompt\"").unwrap();
+        assert!(
+            read_artefact(&t, "v ü", kind)
+                .unwrap()
+                .contains("## 7. Abgrenzung")
+        );
+        assert!(serde_json::from_str::<ArtefactKind>("\"../../etc/passwd\"").is_err());
+        for (name, code) in [
+            ("../v ü", AppErrorCode::InvalidTargetName),
+            ("a/b", AppErrorCode::InvalidTargetName),
+            ("nicht da", AppErrorCode::NotFound),
+        ] {
+            assert_eq!(
+                read_artefact(&t, name, ArtefactKind::Summary)
+                    .unwrap_err()
+                    .code,
+                code,
+                "{name}"
+            );
+        }
+        assert_eq!(
+            read_artefact("relativ", "v ü", ArtefactKind::Summary)
+                .unwrap_err()
+                .code,
+            AppErrorCode::TargetDirMissing
+        );
+        // a folder that is not ours is not read, even when it has a file of that name
+        let foreign = f.dir("fremd");
+        std::fs::create_dir(&foreign).unwrap();
+        std::fs::write(foreign.join("summary.md"), "privat").unwrap();
+        assert_eq!(
+            read_artefact(&t, "fremd", ArtefactKind::Summary)
+                .unwrap_err()
+                .code,
+            AppErrorCode::NotFound
+        );
+        assert_eq!(
+            load_result(&t, "fremd", &SlideTokens::default()).unwrap(),
+            None
+        );
+        assert_eq!(
+            load_result(&t, "nicht da", &SlideTokens::default()).unwrap(),
+            None
+        );
+        // a text that is missing
+        std::fs::remove_file(f.dir("v ü").join("summary.md")).unwrap();
+        assert_eq!(
+            read_artefact(&t, "v ü", ArtefactKind::Summary)
+                .unwrap_err()
+                .code,
+            AppErrorCode::NotFound
+        );
+        let r = load_result(&t, "v ü", &SlideTokens::default())
+            .unwrap()
+            .unwrap();
+        assert!(!r.artefacts.contains(&ArtefactKind::Summary));
+    }
+
+    #[test]
+    fn tokens_of_old_folders_are_forgotten_and_the_folder_to_show() {
+        let d = tempfile::tempdir().unwrap();
+        let tokens = SlideTokens::default();
+        let file = d.path().join("bild.jpg");
+        std::fs::write(&file, "x").unwrap();
+        let first = tokens.issue(&d.path().join("0"), std::slice::from_ref(&file));
+        for i in 1..=MAX_FOLDERS {
+            tokens.issue(&d.path().join(i.to_string()), std::slice::from_ref(&file));
+        }
+        assert_eq!(tokens.serve(&format!("/{}", first[0])), None);
+        assert_eq!(tokens.inner.lock().unwrap().by_token.len(), MAX_FOLDERS);
+        let t = d.path().to_string_lossy().into_owned();
+        std::fs::create_dir(d.path().join("video")).unwrap();
+        assert_eq!(
+            folder_to_show(&t, Some("video")).unwrap(),
+            d.path().join("video")
+        );
+        assert_eq!(folder_to_show(&t, Some("fehlt")).unwrap(), d.path());
+        assert_eq!(folder_to_show(&t, Some("../x")).unwrap(), d.path());
+        assert_eq!(folder_to_show(&t, None).unwrap(), d.path());
+        assert_eq!(
+            folder_to_show("/nicht/da", None).unwrap_err().code,
+            AppErrorCode::TargetDirMissing
+        );
+        assert!(is_slide("0001_00-00-00.jpg") && !is_slide("x.jpg"));
+    }
+}

@@ -1,0 +1,969 @@
+//! The pipeline of one video: probe → download → transcript → slides → notes → summary →
+//! remake prompt. Every stage writes into a temp file (or `.tmp/`) and renames, records its
+//! result in the manifest and is **skipped on the next start when its artefact is done**.
+//! A stage that fails does not stop the stages that do not need it.
+//!
+//! Everything here works inside `TARGET/<target name>/`; the folder is ours only with a
+//! manifest for the same URL ([`crate::target::target_state`]). File names are fixed – never
+//! a title from the network.
+
+use crate::ai::AiProvider;
+use crate::ai::request::{self, OutLang, VideoFacts};
+use crate::error::{AppError, AppErrorCode};
+use crate::ffmpeg;
+use crate::fs_atomic::write_atomic;
+use crate::manifest::{self, Manifest, StageId, StageRecord, StageState, ToolVersions};
+use crate::notes::{self, Numbers};
+use crate::proc::{self, Cancel, Lines, Run};
+use crate::settings::AiLanguage;
+use crate::slides::{self, Detector, SlideInfo, SlideParams};
+use crate::target::{self, TargetReason, TargetState};
+use crate::text::new_marker;
+use crate::time::now_iso;
+use crate::transcript::{Transcript, TranscriptJson, track, vtt};
+use crate::ytdlp::{self, Line, Programs};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
+pub const FRAME_TIMEOUT: Duration = Duration::from_secs(120);
+pub const MAX_TEXT_FILE: u64 = 4 * 1024 * 1024;
+const MAX_AI_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
+const AI_IMAGE_EDGE: u32 = 1568;
+const TMP: &str = ".tmp";
+
+/// Everything a run needs that does not come from the window: found and read by Rust.
+pub struct Env {
+    pub programs: Programs,
+    pub child_env: Vec<(String, String)>,
+    pub app_version: String,
+    pub tool_versions: ToolVersions,
+    pub max_height: u32,
+    pub slides: SlideParams,
+    pub ai_language: AiLanguage,
+    pub ai_images: bool,
+    pub ai_model: String,
+    /// `None` = provider `off`: only the request files are written.
+    pub provider: Option<Arc<dyn AiProvider>>,
+    pub production_rules: String,
+}
+
+/// Keep in sync with `Progress` in `src/app/core/jobs/jobs.models.ts`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    /// 0–1, `None` = unknown.
+    pub fraction: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_done: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bytes_total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate_bps: Option<u64>,
+}
+
+impl Progress {
+    pub fn fraction(done: f64, total: f64) -> Progress {
+        Progress {
+            fraction: (total > 0.0 && done.is_finite()).then(|| (done / total).clamp(0.0, 1.0)),
+            ..Progress::default()
+        }
+    }
+}
+
+/// Where a run reports to.
+pub trait Reporter {
+    fn stage(
+        &self,
+        stage: StageId,
+        state: StageState,
+        progress: Option<Progress>,
+        error: Option<&AppError>,
+    );
+    /// What the probe found out.
+    fn video(&self, title: &str, duration_seconds: f64);
+}
+
+/// What the probe tells about a video.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProbeInfo {
+    pub id: String,
+    pub title: String,
+    pub channel: String,
+    pub duration: f64,
+    pub language: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    pub subs: Vec<String>,
+    pub auto: Vec<String>,
+}
+
+/// The programs of a run from what the search found. Without yt-dlp or ffmpeg nothing starts;
+/// a JavaScript runtime is passed on only when it is usable.
+pub fn programs_from(
+    report: &crate::tools::ToolsReport,
+) -> Result<(Programs, ToolVersions), AppError> {
+    use crate::tools::{ToolState, ToolStatus};
+    let need = |t: &ToolStatus, name: &str| -> Result<PathBuf, AppError> {
+        match (&t.path, t.state) {
+            (Some(p), ToolState::Ok) => Ok(PathBuf::from(p)),
+            _ => Err(AppError::new(
+                AppErrorCode::ToolMissing,
+                format!("{name} was not found"),
+                None,
+            )),
+        }
+    };
+    let yt_dlp = need(&report.yt_dlp, "yt-dlp")?;
+    let ffmpeg = need(&report.ffmpeg, "ffmpeg")?;
+    let js = &report.js_runtime;
+    let js_runtime = match (&js.path, &js.name, js.state) {
+        (Some(p), Some(n), ToolState::Ok) => Some((n.clone(), PathBuf::from(p))),
+        _ => None,
+    };
+    let versions = ToolVersions {
+        yt_dlp: report.yt_dlp.version.clone().unwrap_or_default(),
+        ffmpeg: report.ffmpeg.version.clone().unwrap_or_default(),
+        js_runtime: match (&js_runtime, &js.version) {
+            (Some((n, _)), Some(v)) => format!("{n} {v}"),
+            _ => String::new(),
+        },
+    };
+    Ok((
+        Programs {
+            yt_dlp,
+            ffmpeg,
+            js_runtime,
+        },
+        versions,
+    ))
+}
+
+fn failed(code: AppErrorCode, message: impl Into<String>, path: Option<&Path>) -> AppError {
+    AppError::new(code, message, path)
+}
+
+fn io(e: &std::io::Error, path: &Path) -> AppError {
+    AppError::from_io(e, path)
+}
+
+/// Runs yt-dlp without downloading and reads what it says about `url`.
+pub fn probe(env: &Env, cwd: &Path, url: &str, cancel: &Cancel) -> Result<ProbeInfo, AppError> {
+    let marker = new_marker();
+    let args = ytdlp::probe_args(&env.programs, &marker, url);
+    let mut info = ProbeInfo::default();
+    let mut lines = Lines::new(ytdlp::MAX_LINE);
+    let mut take = |line: &str| match ytdlp::parse_line(&marker, line) {
+        Some(Line::Id(v)) => info.id = v,
+        Some(Line::Title(v)) => info.title = v,
+        Some(Line::Channel(v)) => info.channel = v,
+        Some(Line::Duration(v)) => info.duration = v,
+        Some(Line::Language(v)) => info.language = v,
+        Some(Line::Width(v)) => info.width = v,
+        Some(Line::Height(v)) => info.height = v,
+        Some(Line::Fps(v)) => info.fps = v,
+        Some(Line::Subs(v)) => info.subs = v,
+        Some(Line::Auto(v)) => info.auto = v,
+        _ => {}
+    };
+    let done = proc::run(
+        &Run {
+            program: &env.programs.yt_dlp,
+            args: &args,
+            cwd,
+            env: &env.child_env,
+            stdin: None,
+            timeout: Some(PROBE_TIMEOUT),
+        },
+        cancel,
+        &mut |bytes| lines.push(bytes, &mut take),
+    )?;
+    lines.finish(&mut take);
+    if !done.success || info.id.is_empty() {
+        return Err(failed(
+            AppErrorCode::DownloadFailed,
+            ytdlp::error_text(&done.stderr),
+            None,
+        ));
+    }
+    Ok(info)
+}
+
+fn read_text(file: &Path, max: u64) -> Result<Option<Vec<u8>>, AppError> {
+    let f = match std::fs::File::open(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io(&e, file)),
+        Ok(f) => f,
+    };
+    let mut bytes = Vec::new();
+    f.take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| io(&e, file))?;
+    if bytes.len() as u64 > max {
+        return Err(failed(
+            AppErrorCode::TooMany,
+            "The file is too large",
+            Some(file),
+        ));
+    }
+    Ok(Some(bytes))
+}
+
+fn write(file: &Path, bytes: &[u8]) -> Result<(), AppError> {
+    write_atomic(file, bytes).map_err(|e| io(&e, file))
+}
+
+/// A slide file as we name it (`0001_00-00-42.jpg`) – what `slides.json` may point to.
+pub fn valid_slide_file(name: &str) -> bool {
+    let b = name.as_bytes();
+    b.len() == 17
+        && name.ends_with(".jpg")
+        && b[4] == b'_'
+        && b[7] == b'-'
+        && b[10] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| matches!(i, 4 | 7 | 10 | 13..) || c.is_ascii_digit())
+}
+
+/// `slides/slides.json` of a video folder; entries that do not look like ours are dropped.
+pub fn read_slides(dir: &Path) -> Result<Vec<SlideInfo>, AppError> {
+    let file = dir.join("slides").join("slides.json");
+    let Some(bytes) = read_text(&file, MAX_TEXT_FILE)? else {
+        return Ok(Vec::new());
+    };
+    let all: Vec<SlideInfo> = serde_json::from_slice(&bytes).map_err(|_| {
+        failed(
+            AppErrorCode::SlidesFailed,
+            "slides.json is broken",
+            Some(&file),
+        )
+    })?;
+    Ok(all
+        .into_iter()
+        .filter(|s| valid_slide_file(&s.file) && s.time.is_finite() && s.stand_seconds.is_finite())
+        .take(1000)
+        .collect())
+}
+
+/// `transcript.json` of a video folder.
+pub fn read_transcript(dir: &Path) -> Result<Option<Transcript>, AppError> {
+    let file = dir.join("transcript.json");
+    let Some(bytes) = read_text(&file, 2 * vtt::MAX_BYTES as u64)? else {
+        return Ok(None);
+    };
+    let json: TranscriptJson = serde_json::from_slice(&bytes).map_err(|_| {
+        failed(
+            AppErrorCode::SubtitlesFailed,
+            "transcript.json is broken",
+            Some(&file),
+        )
+    })?;
+    Ok(Some(Transcript::from_json(json)))
+}
+
+/// The numbers of a video from what is in its folder.
+pub fn numbers_of(m: &Manifest, transcript: Option<&Transcript>, slides: &[SlideInfo]) -> Numbers {
+    notes::numbers(
+        m.video.duration_seconds,
+        m.video.language.as_deref(),
+        (m.video.width, m.video.height),
+        transcript,
+        slides,
+    )
+}
+
+/// Up to `count` indices spread evenly over `0..len`.
+pub fn spread(len: usize, count: usize) -> Vec<usize> {
+    if len == 0 || count == 0 {
+        return Vec::new();
+    }
+    if len <= count {
+        return (0..len).collect();
+    }
+    if count == 1 {
+        return vec![len / 2];
+    }
+    (0..count).map(|i| i * (len - 1) / (count - 1)).collect()
+}
+
+struct Work<'a> {
+    env: &'a Env,
+    dir: PathBuf,
+    url: String,
+    cancel: &'a Cancel,
+    reporter: &'a dyn Reporter,
+    manifest: Manifest,
+    first_error: Option<AppError>,
+}
+
+enum StageResult {
+    /// The stage ended: this goes into the manifest.
+    Record(StageRecord),
+    /// The artefact is there already.
+    Kept,
+}
+
+impl Work<'_> {
+    fn run_program(
+        &self,
+        program: &Path,
+        args: &[String],
+        timeout: Option<Duration>,
+        on_stdout: &mut dyn FnMut(&[u8]),
+    ) -> Result<proc::Finished, AppError> {
+        proc::run(
+            &Run {
+                program,
+                args,
+                cwd: &self.dir,
+                env: &self.env.child_env,
+                stdin: None,
+                timeout,
+            },
+            self.cancel,
+            on_stdout,
+        )
+    }
+
+    fn save(&mut self) -> Result<(), AppError> {
+        self.manifest.updated_at = now_iso();
+        manifest::save(&self.dir, &self.manifest)
+    }
+
+    fn progress(&self, stage: StageId, progress: Progress) {
+        self.reporter
+            .stage(stage, StageState::Running, Some(progress), None);
+    }
+
+    /// Runs one stage: reports, records, saves. A failure is recorded and remembered – only
+    /// a cancel (or a manifest that cannot be written) ends the run.
+    fn stage(
+        &mut self,
+        id: StageId,
+        body: impl FnOnce(&mut Self) -> Result<StageResult, AppError>,
+    ) -> Result<(), AppError> {
+        self.cancel.check()?;
+        self.reporter.stage(id, StageState::Running, None, None);
+        match body(self) {
+            Ok(StageResult::Kept) => {
+                self.reporter
+                    .stage(id, self.manifest.stage(id).state, None, None);
+                Ok(())
+            }
+            Ok(StageResult::Record(record)) => {
+                let state = record.state;
+                self.manifest.set_stage(id, record);
+                self.save()?;
+                self.reporter.stage(id, state, None, None);
+                Ok(())
+            }
+            Err(e) if e.code == AppErrorCode::Cancelled => Err(e),
+            Err(e) => {
+                self.manifest
+                    .set_stage(id, StageRecord::failed(&now_iso(), e.code));
+                self.save()?;
+                self.reporter.stage(id, StageState::Failed, None, Some(&e));
+                self.first_error.get_or_insert(e);
+                Ok(())
+            }
+        }
+    }
+
+    fn skipped(reason: &str) -> Result<StageResult, AppError> {
+        Ok(StageResult::Record(StageRecord::with(
+            StageState::Skipped,
+            &now_iso(),
+            Some(reason),
+        )))
+    }
+
+    fn video_file(&self) -> Option<String> {
+        self.manifest
+            .video
+            .file
+            .clone()
+            .filter(|f| ffmpeg::valid_video_file(f) && self.dir.join(f).is_file())
+    }
+
+    // ---- probe ----
+
+    fn probe(&mut self) -> Result<StageResult, AppError> {
+        if self.manifest.is_done(StageId::Probe) && !self.manifest.source.video_id.is_empty() {
+            self.reporter.video(
+                &self.manifest.video.title,
+                self.manifest.video.duration_seconds,
+            );
+            return Ok(StageResult::Kept);
+        }
+        let info = probe(self.env, &self.dir, &self.url, self.cancel)?;
+        self.reporter.video(&info.title, info.duration);
+        self.manifest.source.video_id = info.id;
+        let v = &mut self.manifest.video;
+        v.title = info.title;
+        v.channel = info.channel;
+        v.duration_seconds = info.duration;
+        v.language = info.language;
+        v.width = info.width;
+        v.height = info.height;
+        v.fps = info.fps;
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso())
+                .set("subtitles", json!(info.subs))
+                .set("automaticCaptions", json!(info.auto)),
+        ))
+    }
+
+    // ---- download ----
+
+    fn download(&mut self) -> Result<StageResult, AppError> {
+        if !self.manifest.is_done(StageId::Probe) {
+            return Self::skipped("no_probe");
+        }
+        if self.manifest.is_done(StageId::Download) && self.video_file().is_some() {
+            return Ok(StageResult::Kept);
+        }
+        let marker = new_marker();
+        let args =
+            ytdlp::download_args(&self.env.programs, &marker, self.env.max_height, &self.url);
+        let mut reported: Option<String> = None;
+        let mut lines = Lines::new(ytdlp::MAX_LINE);
+        let mut last = Instant::now() - Duration::from_secs(1);
+        let reporter = self.reporter;
+        let mut take = |line: &str| match ytdlp::parse_line(&marker, line) {
+            Some(Line::Download { done, total, rate }) => {
+                if last.elapsed() >= Duration::from_millis(250) {
+                    last = Instant::now();
+                    let mut p = Progress::fraction(done as f64, total as f64);
+                    p.bytes_done = Some(done);
+                    p.bytes_total = (total > 0).then_some(total);
+                    p.rate_bps = (rate > 0).then_some(rate);
+                    reporter.stage(StageId::Download, StageState::Running, Some(p), None);
+                }
+            }
+            Some(Line::Post) => {
+                reporter.stage(
+                    StageId::Download,
+                    StageState::Running,
+                    Some(Progress::default()),
+                    None,
+                );
+            }
+            Some(Line::File(path)) => reported = Some(path),
+            _ => {}
+        };
+        let done = self.run_program(&self.env.programs.yt_dlp, &args, None, &mut |b| {
+            lines.push(b, &mut take)
+        })?;
+        lines.finish(&mut take);
+        if !done.success {
+            return Err(failed(
+                AppErrorCode::DownloadFailed,
+                ytdlp::error_text(&done.stderr),
+                None,
+            ));
+        }
+        // only a file of ours in our folder counts – whatever the program printed
+        let name = reported
+            .as_deref()
+            .and_then(|p| Path::new(p).file_name())
+            .and_then(|n| n.to_str())
+            .filter(|n| ffmpeg::valid_video_file(n) && self.dir.join(n).is_file())
+            .map(str::to_string)
+            .or_else(|| self.find_video());
+        let Some(name) = name else {
+            return Err(failed(
+                AppErrorCode::DownloadFailed,
+                "yt-dlp reported no video file",
+                None,
+            ));
+        };
+        self.manifest.video.file = Some(name);
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso()).set("maxHeight", self.env.max_height),
+        ))
+    }
+
+    /// The one `video.<ext>` in the folder.
+    fn find_video(&self) -> Option<String> {
+        let mut found: Vec<String> = std::fs::read_dir(&self.dir)
+            .ok()?
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| ffmpeg::valid_video_file(n))
+            .collect();
+        (found.len() == 1).then(|| found.remove(0))
+    }
+
+    // ---- transcript ----
+
+    fn transcript(&mut self) -> Result<StageResult, AppError> {
+        if !self.manifest.is_done(StageId::Probe) {
+            return Self::skipped("no_probe");
+        }
+        if self.manifest.is_done(StageId::Transcript) && self.dir.join("transcript.json").is_file()
+        {
+            return Ok(StageResult::Kept);
+        }
+        let list = |key: &str| -> Vec<String> {
+            self.manifest
+                .stage(StageId::Probe)
+                .extra
+                .get(key)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let chosen = track::choose(
+            self.manifest.video.language.as_deref(),
+            &list("subtitles"),
+            &list("automaticCaptions"),
+        );
+        let Some(chosen) = chosen else {
+            return Ok(StageResult::Record(StageRecord::with(
+                StageState::Missing,
+                &now_iso(),
+                Some("no_subtitles"),
+            )));
+        };
+        let args =
+            ytdlp::subtitle_args(&self.env.programs, &chosen, &self.url).ok_or_else(|| {
+                failed(
+                    AppErrorCode::SubtitlesFailed,
+                    "The track name is not valid",
+                    None,
+                )
+            })?;
+        let done = self.run_program(
+            &self.env.programs.yt_dlp,
+            &args,
+            Some(PROBE_TIMEOUT),
+            &mut |_| {},
+        )?;
+        if !done.success {
+            return Err(failed(
+                AppErrorCode::SubtitlesFailed,
+                ytdlp::error_text(&done.stderr),
+                None,
+            ));
+        }
+        let file_name = ytdlp::subtitle_file(&chosen.name).ok_or_else(|| {
+            failed(
+                AppErrorCode::SubtitlesFailed,
+                "The track name is not valid",
+                None,
+            )
+        })?;
+        let file = self.dir.join(&file_name);
+        let bytes = read_text(&file, vtt::MAX_BYTES as u64)
+            .map_err(|e| failed(AppErrorCode::SubtitlesFailed, e.message, Some(&file)))?
+            .ok_or_else(|| {
+                failed(
+                    AppErrorCode::SubtitlesFailed,
+                    "yt-dlp wrote no subtitle file",
+                    None,
+                )
+            })?;
+        let segments = vtt::parse(&bytes).map_err(|e| {
+            failed(
+                AppErrorCode::SubtitlesFailed,
+                format!("The subtitles cannot be read: {e:?}"),
+                Some(&file),
+            )
+        })?;
+        if segments.is_empty() {
+            return Ok(StageResult::Record(StageRecord::with(
+                StageState::Missing,
+                &now_iso(),
+                Some("no_subtitles"),
+            )));
+        }
+        let t = Transcript {
+            source: chosen.kind,
+            track: chosen.name.clone(),
+            segments,
+        };
+        let json = serde_json::to_vec_pretty(&t.to_json())
+            .map_err(|e| failed(AppErrorCode::Internal, e.to_string(), None))?;
+        write(&self.dir.join("transcript.json"), &json)?;
+        write(
+            &self.dir.join("transcript.md"),
+            t.to_markdown(&self.manifest.video.title).as_bytes(),
+        )?;
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso())
+                .set("source", json!(t.source))
+                .set("track", t.track.clone())
+                .set("segments", t.segments.len())
+                .set("words", t.words()),
+        ))
+    }
+
+    // ---- slides ----
+
+    fn slides(&mut self) -> Result<StageResult, AppError> {
+        let Some(video) = self.video_file() else {
+            return Self::skipped("no_video");
+        };
+        let params = json!(self.env.slides);
+        if self.manifest.is_done(StageId::Slides)
+            && self.manifest.stage(StageId::Slides).extra.get("params") == Some(&params)
+            && self.dir.join("slides").join("slides.json").is_file()
+        {
+            return Ok(StageResult::Kept);
+        }
+        // 1. look at the whole video in small grey frames
+        let expected = self.manifest.video.duration_seconds * f64::from(slides::SAMPLE_FPS);
+        let mut detector = Detector::new(&self.env.slides);
+        let mut pending: Vec<u8> = Vec::with_capacity(2 * slides::FRAME_BYTES);
+        let reporter = self.reporter;
+        let args = ffmpeg::analysis_args(&video);
+        let done = self.run_program(&self.env.programs.ffmpeg, &args, None, &mut |bytes| {
+            pending.extend_from_slice(bytes);
+            let mut used = 0;
+            while pending.len() - used >= slides::FRAME_BYTES {
+                detector.push(&pending[used..used + slides::FRAME_BYTES]);
+                used += slides::FRAME_BYTES;
+                if detector.frames().is_multiple_of(40) {
+                    // the analysis is the first three quarters of the stage
+                    let mut p = Progress::fraction(detector.frames() as f64, expected);
+                    p.fraction = p.fraction.map(|f| f * 0.75);
+                    reporter.stage(StageId::Slides, StageState::Running, Some(p), None);
+                }
+            }
+            pending.drain(..used);
+        })?;
+        if !done.success {
+            return Err(failed(
+                AppErrorCode::SlidesFailed,
+                ytdlp::error_text(&done.stderr),
+                None,
+            ));
+        }
+        let frames = detector.frames();
+        let picks = slides::select(&detector.finish(), &self.env.slides);
+        let infos = slides::slide_infos(&picks);
+        // 2. fetch the pictures in full size into a temp folder
+        let tmp = self.dir.join(TMP).join("slides");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).map_err(|e| io(&e, &tmp))?;
+        for (i, s) in infos.iter().enumerate() {
+            let out = format!("{TMP}/slides/{}", s.file);
+            let args = ffmpeg::frame_args(&video, s.pick_time, &out);
+            let done = self.run_program(
+                &self.env.programs.ffmpeg,
+                &args,
+                Some(FRAME_TIMEOUT),
+                &mut |_| {},
+            )?;
+            if !done.success || !tmp.join(&s.file).is_file() {
+                return Err(failed(
+                    AppErrorCode::SlidesFailed,
+                    ytdlp::error_text(&done.stderr),
+                    None,
+                ));
+            }
+            let mut p = Progress::fraction((i + 1) as f64, infos.len() as f64);
+            p.fraction = p.fraction.map(|f| 0.75 + f * 0.25);
+            self.progress(StageId::Slides, p);
+        }
+        let json = serde_json::to_vec_pretty(&infos)
+            .map_err(|e| failed(AppErrorCode::Internal, e.to_string(), None))?;
+        write(&tmp.join("slides.json"), &json)?;
+        // 3. the finished folder replaces the old one in one step
+        self.cancel.check()?;
+        let target = self.dir.join("slides");
+        match std::fs::symlink_metadata(&target) {
+            Ok(m) if m.is_dir() => std::fs::remove_dir_all(&target).map_err(|e| io(&e, &target))?,
+            Ok(_) => std::fs::remove_file(&target).map_err(|e| io(&e, &target))?,
+            Err(_) => {}
+        }
+        std::fs::rename(&tmp, &target).map_err(|e| io(&e, &target))?;
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso())
+                .set("count", infos.len())
+                .set("frames", frames)
+                .set("params", params),
+        ))
+    }
+
+    // ---- notes ----
+
+    fn notes(&mut self) -> Result<StageResult, AppError> {
+        if !self.manifest.is_done(StageId::Slides) {
+            return Self::skipped("no_slides");
+        }
+        let slides = read_slides(&self.dir)?;
+        let transcript = self.transcript_if_done()?;
+        let md = notes::notes_markdown(&self.manifest.video.title, &slides, transcript.as_ref());
+        write(&self.dir.join("notes.md"), md.as_bytes())?;
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso()).set("withTranscript", transcript.is_some()),
+        ))
+    }
+
+    fn transcript_if_done(&self) -> Result<Option<Transcript>, AppError> {
+        if self.manifest.is_done(StageId::Transcript) {
+            read_transcript(&self.dir)
+        } else {
+            Ok(None)
+        }
+    }
+
+    // ---- AI ----
+
+    /// Up to eight slides, scaled down, as `ai/slide-NN.jpg` – and their bytes.
+    fn ai_images(&self, slides: &[SlideInfo]) -> Result<(Vec<String>, Vec<Vec<u8>>), AppError> {
+        let ai = self.dir.join("ai");
+        // the pictures of an earlier run are not part of this request
+        if let Ok(entries) = std::fs::read_dir(&ai) {
+            for e in entries.filter_map(Result::ok) {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with("slide-") && name.ends_with(".jpg") {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        let tmp = self.dir.join(TMP);
+        std::fs::create_dir_all(&tmp).map_err(|e| io(&e, &tmp))?;
+        let (mut names, mut images) = (Vec::new(), Vec::new());
+        for (n, i) in spread(slides.len(), request::MAX_IMAGES)
+            .into_iter()
+            .enumerate()
+        {
+            let name = format!("slide-{:02}.jpg", n + 1);
+            let out = format!("{TMP}/ai-{name}");
+            let args =
+                ffmpeg::scaled_args(&format!("slides/{}", slides[i].file), AI_IMAGE_EDGE, &out);
+            let done = self.run_program(
+                &self.env.programs.ffmpeg,
+                &args,
+                Some(FRAME_TIMEOUT),
+                &mut |_| {},
+            )?;
+            let file = self.dir.join(&out);
+            let bytes = if done.success {
+                read_text(&file, MAX_AI_IMAGE_BYTES)?
+            } else {
+                None
+            };
+            let Some(bytes) = bytes else {
+                return Err(failed(
+                    AppErrorCode::SlidesFailed,
+                    ytdlp::error_text(&done.stderr),
+                    None,
+                ));
+            };
+            write(&ai.join(&name), &bytes)?;
+            names.push(format!("ai/{name}"));
+            images.push(bytes);
+        }
+        Ok((names, images))
+    }
+
+    fn ai(&mut self, id: StageId) -> Result<StageResult, AppError> {
+        let Some(transcript) = self.transcript_if_done()? else {
+            return Self::skipped("no_transcript");
+        };
+        let remake = id == StageId::RemakePrompt;
+        let (request_file, answer_file) = if remake {
+            ("remake.request.md", "remake-prompt.md")
+        } else {
+            ("summary.request.md", "summary.md")
+        };
+        let slides = if self.manifest.is_done(StageId::Slides) {
+            read_slides(&self.dir)?
+        } else {
+            Vec::new()
+        };
+        let numbers = numbers_of(&self.manifest, Some(&transcript), &slides);
+        let lang = request::out_lang(
+            self.env.ai_language,
+            self.manifest.video.language.as_deref(),
+        );
+        let provider = self.env.provider.clone();
+        let provider_id = provider.as_ref().map_or("off", |p| p.id());
+        if let Some(p) = &provider {
+            let rec = self.manifest.stage(id);
+            if rec.state == StageState::Done
+                && rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
+                && rec.extra.get("model").and_then(Value::as_str)
+                    == Some(self.env.ai_model.as_str())
+                && self.dir.join(answer_file).is_file()
+            {
+                return Ok(StageResult::Kept);
+            }
+        }
+        let facts = VideoFacts {
+            title: &self.manifest.video.title,
+            channel: &self.manifest.video.channel,
+            numbers: &numbers,
+        };
+        let lines = transcript.timed_lines();
+        let marker = new_marker();
+        let with_images = remake
+            && self.env.ai_images
+            && !slides.is_empty()
+            && provider.as_ref().is_some_and(|p| p.takes_images());
+        let (image_names, images) = if with_images {
+            self.ai_images(&slides)?
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let req = if remake {
+            request::remake_request(&facts, &lines, lang, &marker, images)?
+        } else {
+            request::summary_request(&facts, &lines, lang, &marker)?
+        };
+        write(
+            &self.dir.join("ai").join(request_file),
+            request::request_markdown(&req, &image_names).as_bytes(),
+        )?;
+        let Some(provider) = provider else {
+            return Ok(StageResult::Record(
+                StageRecord::with(StageState::NeedsAi, &now_iso(), None)
+                    .set("provider", provider_id),
+            ));
+        };
+        let answer = provider.complete(&req, self.cancel)?;
+        self.cancel.check()?;
+        let answer = request::clean_answer(&answer)?;
+        let text = if remake {
+            if !request::has_sections(&answer, lang, with_images) {
+                return Err(failed(
+                    AppErrorCode::AiFailed,
+                    "The answer does not have the sections asked for",
+                    None,
+                ));
+            }
+            let spoken: String = transcript
+                .segments
+                .iter()
+                .map(|s| s.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if request::copies_original(&spoken, &answer) {
+                return Err(failed(
+                    AppErrorCode::AiFailed,
+                    "The answer repeats sentences of the video",
+                    None,
+                ));
+            }
+            request::remake_prompt(
+                &numbers,
+                lang,
+                &answer,
+                with_images,
+                &self.env.production_rules,
+            )
+        } else {
+            answer
+        };
+        write(&self.dir.join(answer_file), text.as_bytes())?;
+        Ok(StageResult::Record(
+            StageRecord::done(&now_iso())
+                .set("provider", provider_id)
+                .set("model", self.env.ai_model.clone())
+                .set("language", if lang == OutLang::De { "de" } else { "en" })
+                .set("images", image_names.len()),
+        ))
+    }
+}
+
+fn target_error(reason: TargetReason, dir: &Path) -> AppError {
+    let (code, text) = match reason {
+        TargetReason::Name(_) => (
+            AppErrorCode::InvalidTargetName,
+            "The target name is not valid",
+        ),
+        TargetReason::Duplicate => (
+            AppErrorCode::DuplicateTargetName,
+            "The target name is used twice",
+        ),
+        TargetReason::Exists => (
+            AppErrorCode::TargetExists,
+            "The folder exists and is not ours",
+        ),
+        TargetReason::Manifest => (
+            AppErrorCode::ManifestInvalid,
+            "The manifest in the folder cannot be read",
+        ),
+        TargetReason::DirMissing => (
+            AppErrorCode::TargetDirMissing,
+            "The target folder is missing",
+        ),
+    };
+    AppError::new(code, text, Some(dir))
+}
+
+/// Runs all stages for one video. `url` is the normalised URL, `name` the target name.
+/// `Ok(None)`: everything that could run did. `Ok(Some(error))`: a stage failed (the first
+/// error). `Err`: cancelled, or the folder cannot be used.
+pub fn run_video(
+    env: &Env,
+    target_dir: &Path,
+    name: &str,
+    url: &str,
+    cancel: &Cancel,
+    reporter: &dyn Reporter,
+) -> Result<Option<AppError>, AppError> {
+    cancel.check()?;
+    let dir = target::folder(target_dir, name).ok_or_else(|| {
+        AppError::new(
+            AppErrorCode::InvalidTargetName,
+            "The target name is not valid",
+            None,
+        )
+    })?;
+    if !target_dir.is_absolute() || !target_dir.is_dir() {
+        return Err(target_error(TargetReason::DirMissing, target_dir));
+    }
+    let now = now_iso();
+    let mut manifest = match target::target_state(&dir, url).map_err(|r| target_error(r, &dir))? {
+        TargetState::New => {
+            // `create_dir`, not `create_dir_all`: nobody else may have made it meanwhile
+            std::fs::create_dir(&dir).map_err(|e| io(&e, &dir))?;
+            Manifest::new(url, &env.app_version, &now)
+        }
+        _ => manifest::load(&dir)?.ok_or_else(|| target_error(TargetReason::Exists, &dir))?,
+    };
+    manifest.app = env.app_version.clone();
+    manifest.tools = env.tool_versions.clone();
+    let _ = std::fs::remove_dir_all(dir.join(TMP));
+    let mut w = Work {
+        env,
+        dir,
+        url: url.to_string(),
+        cancel,
+        reporter,
+        manifest,
+        first_error: None,
+    };
+    w.save()?;
+    let result = (|| {
+        w.stage(StageId::Probe, Work::probe)?;
+        w.stage(StageId::Download, Work::download)?;
+        w.stage(StageId::Transcript, Work::transcript)?;
+        w.stage(StageId::Slides, Work::slides)?;
+        w.stage(StageId::Notes, Work::notes)?;
+        w.stage(StageId::Summary, |w| w.ai(StageId::Summary))?;
+        w.stage(StageId::RemakePrompt, |w| w.ai(StageId::RemakePrompt))
+    })();
+    let _ = std::fs::remove_dir_all(w.dir.join(TMP));
+    result.map(|()| w.first_error)
+}
+
+#[cfg(test)]
+#[path = "pipeline_tests.rs"]
+pub(crate) mod tests;

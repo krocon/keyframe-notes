@@ -20,20 +20,23 @@ pub struct GroupChild {
 
 /// Starts `cmd` with stdin = null and piped stdout/stderr in its own group/job.
 pub fn spawn_group(cmd: Command) -> io::Result<GroupChild> {
-    spawn_with_stderr(cmd, Stdio::piped())
+    spawn_with(cmd, Stdio::null(), Stdio::piped())
 }
 
 /// Like [`spawn_group`], but stderr goes to the null device (design 061 E6b): a
 /// closed stderr pipe would kill a shell that prints a warning (SIGPIPE).
 #[cfg(unix)]
 pub fn spawn_group_quiet(cmd: Command) -> io::Result<GroupChild> {
-    spawn_with_stderr(cmd, Stdio::null())
+    spawn_with(cmd, Stdio::null(), Stdio::null())
 }
 
-fn spawn_with_stderr(mut cmd: Command, stderr: Stdio) -> io::Result<GroupChild> {
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(stderr);
+/// Like [`spawn_group`], but with a pipe to the child's stdin (`child.stdin`).
+pub fn spawn_group_with_stdin(cmd: Command) -> io::Result<GroupChild> {
+    spawn_with(cmd, Stdio::piped(), Stdio::piped())
+}
+
+fn spawn_with(mut cmd: Command, stdin: Stdio, stderr: Stdio) -> io::Result<GroupChild> {
+    cmd.stdin(stdin).stdout(Stdio::piped()).stderr(stderr);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
