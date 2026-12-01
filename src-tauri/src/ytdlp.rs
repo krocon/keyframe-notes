@@ -31,6 +31,10 @@ fn common(p: &Programs) -> Vec<String> {
         "--ignore-config",
         "--no-exec",
         "--no-playlist",
+        // a URL that is only a playlist or a channel: its first video, nothing else
+        "--playlist-items=1",
+        // a live stream would record until somebody cancels
+        "--match-filters=!is_live",
         "--color=never",
         "--encoding=utf-8",
         "--no-js-runtimes",
@@ -311,6 +315,8 @@ mod tests {
                 "--ignore-config",
                 "--no-exec",
                 "--no-playlist",
+                "--playlist-items=1",
+                "--match-filters=!is_live",
                 "--color=never",
                 "--encoding=utf-8",
                 "--no-js-runtimes",

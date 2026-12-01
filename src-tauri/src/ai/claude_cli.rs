@@ -121,7 +121,8 @@ impl AiProvider for ClaudeCli {
         let mut result: Option<Result<String, String>> = None;
         let mut take = |line: &str| match parse_event(line) {
             Event::Init { safe: s } => {
-                safe.get_or_insert(s);
+                // once unsafe, always unsafe – also when a later event names a tool
+                safe = Some(safe.unwrap_or(true) && s);
                 if !s {
                     step.cancel();
                 }
@@ -335,6 +336,16 @@ echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"zu spät\"}'",
             assert!(
                 start.elapsed() < Duration::from_secs(10),
                 "it was not waited for"
+            );
+            // review 001 #9: tools that show up in a later "init" are as bad as in the first
+            let later = r#"{"type":"system","subtype":"init","tools":["Bash"],"mcp_servers":[]}"#;
+            let c = cli(
+                d.path(),
+                &format!("cat > /dev/null\necho '{INIT_OK}'\necho '{later}'\nsleep 30"),
+            );
+            assert_eq!(
+                c.complete(&request(), &Cancel::new()).unwrap_err().code,
+                AppErrorCode::AiUnsafeCli
             );
             // an answer without the first event is not trusted either
             let c = cli(

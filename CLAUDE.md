@@ -117,6 +117,14 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
   freies Optionsfeld. yt-dlp und ffmpeg werden gefunden, **nie geladen, installiert oder aktualisiert**, und sie
   suchen keinen Helfer per bloßem Namen (`--ffmpeg-location`, `--no-js-runtimes` + die gefundene Laufzeit, `PATH`
   des Kindprozesses nur mit absoluten Ordnern).
+- **Programmpfade** kommen nur aus der Suche oder aus den Einstellungen (`tools.*Path`: vom Nutzer im Dialog
+  eingetragen, absolut, lokal, ausführbar) – nie mit einem Aufruf (Job, Command). Offene Frage aus dem Review 001:
+  die Pfade über einen Dateidialog in Rust setzen statt als Text aus dem Fenster (`TODO.md`).
+- **Im eigenen Ordner wird keinem Link gefolgt:** gelesen wird nur, was eine normale Datei ist (`is_plain_file`),
+  Unterordner (`ai/`, `slides/`, `.tmp/`) müssen echte Ordner sein, Temp-Dateien haben Zufallsnamen und werden nur
+  neu angelegt (`write_atomic`). Auch ein Manifest ist fremder Text und wird beim Laden bereinigt.
+- **„Ordner zeigen“** zeigt nur den Zielordner oder einen Ordner mit unserem Manifest, und nur im Dateimanager
+  (`open -R`) – nie „öffnen“.
 - **Alles aus dem Netz ist feindlich:** Titel, Untertitel, Ausgaben von yt-dlp und ffmpeg, Antworten der KI. Jede
   Größe vor der Allokation begrenzen, nichts davon loggen, im UI nur als Text (Interpolation/`textContent`), nie
   `innerHTML`. Der Sprechtext steht in KI-Anfragen zwischen Zufallsmarken als Daten.

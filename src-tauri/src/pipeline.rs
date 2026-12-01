@@ -11,7 +11,7 @@ use crate::ai::AiProvider;
 use crate::ai::request::{self, OutLang, VideoFacts};
 use crate::error::{AppError, AppErrorCode};
 use crate::ffmpeg;
-use crate::fs_atomic::write_atomic;
+use crate::fs_atomic::{is_plain_file, real_dir_or_absent, write_atomic};
 use crate::manifest::{self, Manifest, StageId, StageRecord, StageState, ToolVersions};
 use crate::notes::{self, Numbers};
 use crate::proc::{self, Cancel, Lines, Run};
@@ -195,6 +195,15 @@ pub fn probe(env: &Env, cwd: &Path, url: &str, cancel: &Cancel) -> Result<ProbeI
 }
 
 fn read_text(file: &Path, max: u64) -> Result<Option<Vec<u8>>, AppError> {
+    match std::fs::symlink_metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io(&e, file)),
+        // a link or a pipe with this name is never opened
+        Ok(m) if !m.is_file() => {
+            return Err(failed(AppErrorCode::Io, "Not a plain file", Some(file)));
+        }
+        Ok(_) => {}
+    }
     let f = match std::fs::File::open(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io(&e, file)),
@@ -388,7 +397,7 @@ impl Work<'_> {
             .video
             .file
             .clone()
-            .filter(|f| ffmpeg::valid_video_file(f) && self.dir.join(f).is_file())
+            .filter(|f| ffmpeg::valid_video_file(f) && is_plain_file(&self.dir.join(f)))
     }
 
     // ---- probe ----
@@ -428,6 +437,7 @@ impl Work<'_> {
         if self.manifest.is_done(StageId::Download) && self.video_file().is_some() {
             return Ok(StageResult::Kept);
         }
+        self.remove_foreign_names()?;
         let marker = new_marker();
         let args =
             ytdlp::download_args(&self.env.programs, &marker, self.env.max_height, &self.url);
@@ -473,7 +483,7 @@ impl Work<'_> {
             .as_deref()
             .and_then(|p| Path::new(p).file_name())
             .and_then(|n| n.to_str())
-            .filter(|n| ffmpeg::valid_video_file(n) && self.dir.join(n).is_file())
+            .filter(|n| ffmpeg::valid_video_file(n) && is_plain_file(&self.dir.join(n)))
             .map(str::to_string)
             .or_else(|| self.find_video());
         let Some(name) = name else {
@@ -487,6 +497,22 @@ impl Work<'_> {
         Ok(StageResult::Record(
             StageRecord::done(&now_iso()).set("maxHeight", self.env.max_height),
         ))
+    }
+
+    /// A link (or anything else that is no plain file) under a name a download writes to is
+    /// unlinked first – the program would write through it.
+    fn remove_foreign_names(&self) -> Result<(), AppError> {
+        let entries = std::fs::read_dir(&self.dir).map_err(|e| io(&e, &self.dir))?;
+        for e in entries.filter_map(Result::ok) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let ours = name.starts_with("video.") || name.starts_with("subtitles.");
+            if ours && !e.file_type().is_ok_and(|t| t.is_file()) {
+                let path = e.path();
+                // `remove_file` unlinks a link; a folder with such a name is not ours to clear
+                std::fs::remove_file(&path).map_err(|e| io(&e, &path))?;
+            }
+        }
+        Ok(())
     }
 
     /// The one `video.<ext>` in the folder.
@@ -507,7 +533,8 @@ impl Work<'_> {
         if !self.manifest.is_done(StageId::Probe) {
             return Self::skipped("no_probe");
         }
-        if self.manifest.is_done(StageId::Transcript) && self.dir.join("transcript.json").is_file()
+        if self.manifest.is_done(StageId::Transcript)
+            && is_plain_file(&self.dir.join("transcript.json"))
         {
             return Ok(StageResult::Kept);
         }
@@ -537,6 +564,7 @@ impl Work<'_> {
                 Some("no_subtitles"),
             )));
         };
+        self.remove_foreign_names()?;
         let args =
             ytdlp::subtitle_args(&self.env.programs, &chosen, &self.url).ok_or_else(|| {
                 failed(
@@ -619,7 +647,7 @@ impl Work<'_> {
         let params = json!(self.env.slides);
         if self.manifest.is_done(StageId::Slides)
             && self.manifest.stage(StageId::Slides).extra.get("params") == Some(&params)
-            && self.dir.join("slides").join("slides.json").is_file()
+            && is_plain_file(&self.dir.join("slides").join("slides.json"))
         {
             return Ok(StageResult::Kept);
         }
@@ -726,6 +754,7 @@ impl Work<'_> {
     /// Up to eight slides, scaled down, as `ai/slide-NN.jpg` – and their bytes.
     fn ai_images(&self, slides: &[SlideInfo]) -> Result<(Vec<String>, Vec<Vec<u8>>), AppError> {
         let ai = self.dir.join("ai");
+        real_dir_or_absent(&ai).map_err(|e| io(&e, &ai))?;
         // the pictures of an earlier run are not part of this request
         if let Ok(entries) = std::fs::read_dir(&ai) {
             for e in entries.filter_map(Result::ok) {
@@ -742,6 +771,14 @@ impl Work<'_> {
             .into_iter()
             .enumerate()
         {
+            let source = self.dir.join("slides").join(&slides[i].file);
+            if !is_plain_file(&source) {
+                return Err(failed(
+                    AppErrorCode::SlidesFailed,
+                    "A slide is no plain file",
+                    Some(&source),
+                ));
+            }
             let name = format!("slide-{:02}.jpg", n + 1);
             let out = format!("{TMP}/ai-{name}");
             let args =
@@ -794,17 +831,22 @@ impl Work<'_> {
         );
         let provider = self.env.provider.clone();
         let provider_id = provider.as_ref().map_or("off", |p| p.id());
-        if let Some(p) = &provider {
-            let rec = self.manifest.stage(id);
-            if rec.state == StageState::Done
-                && rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
-                && rec.extra.get("model").and_then(Value::as_str)
-                    == Some(self.env.ai_model.as_str())
-                && self.dir.join(answer_file).is_file()
-            {
+        let rec = self.manifest.stage(id);
+        if rec.state == StageState::Done && is_plain_file(&self.dir.join(answer_file)) {
+            // the text is there. Without a provider it stays as it is (switching the AI off
+            // throws nothing away); with one it is kept when the same provider and model
+            // wrote it
+            let same = provider.as_ref().is_none_or(|p| {
+                rec.extra.get("provider").and_then(Value::as_str) == Some(p.id())
+                    && rec.extra.get("model").and_then(Value::as_str)
+                        == Some(self.env.ai_model.as_str())
+            });
+            if same {
                 return Ok(StageResult::Kept);
             }
         }
+        let ai_dir = self.dir.join("ai");
+        real_dir_or_absent(&ai_dir).map_err(|e| io(&e, &ai_dir))?;
         let facts = VideoFacts {
             title: &self.manifest.video.title,
             channel: &self.manifest.video.channel,
@@ -863,7 +905,7 @@ impl Work<'_> {
             request::remake_prompt(
                 &numbers,
                 lang,
-                &answer,
+                request::from_first_section(&answer, lang),
                 with_images,
                 &self.env.production_rules,
             )
@@ -936,7 +978,10 @@ pub fn run_video(
             std::fs::create_dir(&dir).map_err(|e| io(&e, &dir))?;
             Manifest::new(url, &env.app_version, &now)
         }
-        _ => manifest::load(&dir)?.ok_or_else(|| target_error(TargetReason::Exists, &dir))?,
+        _ => manifest::load(&dir)?
+            // read again: it must still be the folder for this URL
+            .filter(|m| m.source.url == url)
+            .ok_or_else(|| target_error(TargetReason::Exists, &dir))?,
     };
     manifest.app = env.app_version.clone();
     manifest.tools = env.tool_versions.clone();

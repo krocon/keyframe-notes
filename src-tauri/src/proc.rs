@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 /// How long a program gets to end after it was asked to (then it is killed).
 const TERMINATE_GRACE: Duration = Duration::from_secs(1);
 const STDERR_KEEP: usize = 16 * 1024;
+/// How long the end of stderr is waited for after the program ended.
+const STDERR_WAIT: Duration = Duration::from_secs(2);
 const CHUNK: usize = 64 * 1024;
 
 /// The cancel token of a job. A [`Cancel::child`] is cancelled with its parent, and on its own.
@@ -185,7 +187,10 @@ pub fn run(
             }
         });
     }
-    let stderr = g.child.stderr.take().map(|mut err| {
+    // stderr is collected on its own thread and handed over through a channel: a descendant
+    // that left the group and keeps the pipe open must not hold the job (review 001 #8)
+    let (err_tx, err_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    if let Some(mut err) = g.child.stderr.take() {
         std::thread::spawn(move || {
             let mut kept: Vec<u8> = Vec::new();
             let mut buf = vec![0u8; 8 * 1024];
@@ -201,9 +206,11 @@ pub fn run(
             if kept.len() > STDERR_KEEP {
                 kept.drain(..kept.len() - STDERR_KEEP);
             }
-            kept
-        })
-    });
+            let _ = err_tx.send(kept);
+        });
+    } else {
+        drop(err_tx);
+    }
     let deadline = run.timeout.map(|t| Instant::now() + t);
     let give_up = |g: &mut GroupChild| -> Option<AppError> {
         if cancel.is_cancelled() {
@@ -248,7 +255,7 @@ pub fn run(
     };
     // whatever the program left running ends now
     g.kill();
-    let stderr = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
+    let stderr = err_rx.recv_timeout(STDERR_WAIT).unwrap_or_default();
     Ok(Finished {
         success: status.success(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
@@ -515,6 +522,25 @@ mod tests {
                 assert!(Instant::now() < until, "the grandchild survived the cancel");
                 std::thread::sleep(Duration::from_millis(20));
             }
+        }
+
+        /// Review 001 #8: a descendant that left the group and keeps stderr open must not hold us.
+        #[test]
+        fn a_runaway_that_keeps_stderr_open_does_not_block_the_end() {
+            let d = tempdir().unwrap();
+            let p = script(
+                d.path(),
+                "/usr/bin/perl -e 'use POSIX; POSIX::setsid(); sleep 20' </dev/null >/dev/null &\necho fertig",
+            );
+            let start = Instant::now();
+            let (r, out) = go(&p, &[], d.path(), None, &Cancel::new());
+            assert!(r.unwrap().success);
+            assert_eq!(out, "fertig\n");
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "waited for the runaway: {:?}",
+                start.elapsed()
+            );
         }
 
         #[test]

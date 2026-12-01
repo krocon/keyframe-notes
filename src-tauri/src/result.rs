@@ -7,6 +7,7 @@
 //! The mechanism follows Files and Folders (`preview/`, scheme `fnfpreview`).
 
 use crate::error::{AppError, AppErrorCode};
+use crate::fs_atomic::is_plain_file;
 use crate::manifest::{self, StageId, StageState};
 use crate::notes::Numbers;
 use crate::pipeline::{self, MAX_TEXT_FILE, valid_slide_file};
@@ -150,10 +151,11 @@ impl SlideTokens {
     pub fn serve(&self, request_path: &str) -> Option<Vec<u8>> {
         let token = request_path.trim_start_matches('/');
         let file = self.file(token)?;
-        let f = std::fs::File::open(&file).ok()?;
-        if !f.metadata().ok()?.is_file() {
+        // a slide that was swapped for a link since the token was handed out is not served
+        if !is_plain_file(&file) {
             return None;
         }
+        let f = std::fs::File::open(&file).ok()?;
         let mut bytes = Vec::new();
         f.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes).ok()?;
         (bytes.len() as u64 <= MAX_IMAGE_BYTES).then_some(bytes)
@@ -257,7 +259,7 @@ pub fn load_result(
         numbers,
         artefacts: ArtefactKind::ALL
             .into_iter()
-            .filter(|k| k.file(&dir).is_file())
+            .filter(|k| is_plain_file(&k.file(&dir)))
             .collect(),
     }))
 }
@@ -274,18 +276,15 @@ pub fn read_artefact(target_dir: &str, name: &str, kind: ArtefactKind) -> Result
         ));
     }
     let file = kind.file(&dir);
-    let f = std::fs::File::open(&file).map_err(|e| AppError::from_io(&e, &file))?;
-    if !f
-        .metadata()
-        .map_err(|e| AppError::from_io(&e, &file))?
-        .is_file()
-    {
+    // a link or a pipe with this name is never opened
+    if !is_plain_file(&file) {
         return Err(AppError::new(
             AppErrorCode::NotFound,
-            "Not a file",
+            "There is no such text",
             Some(&file),
         ));
     }
+    let f = std::fs::File::open(&file).map_err(|e| AppError::from_io(&e, &file))?;
     let mut bytes = Vec::new();
     f.take(MAX_TEXT_FILE + 1)
         .read_to_end(&mut bytes)
@@ -300,7 +299,9 @@ pub fn read_artefact(target_dir: &str, name: &str, kind: ArtefactKind) -> Result
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The folder "Show folder" opens: the folder of a video when it exists, else TARGET.
+/// The folder "Show folder" reveals: the folder of a video when it is **ours** (a real folder
+/// with a manifest), else TARGET. A name alone never picks a folder – otherwise the window
+/// could point the file manager at anything that happens to be there.
 pub fn folder_to_show(target_dir: &str, name: Option<&str>) -> Result<PathBuf, AppError> {
     let base = Path::new(target_dir);
     if !base.is_absolute() || !base.is_dir() {
@@ -313,6 +314,7 @@ pub fn folder_to_show(target_dir: &str, name: Option<&str>) -> Result<PathBuf, A
     Ok(name
         .and_then(|n| target::folder(base, n))
         .filter(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir()))
+        .filter(|d| matches!(manifest::load(d), Ok(Some(_))))
         .unwrap_or_else(|| base.to_path_buf()))
 }
 
@@ -490,11 +492,17 @@ mod tests {
         assert_eq!(tokens.serve(&format!("/{}", first[0])), None);
         assert_eq!(tokens.inner.lock().unwrap().by_token.len(), MAX_FOLDERS);
         let t = d.path().to_string_lossy().into_owned();
-        std::fs::create_dir(d.path().join("video")).unwrap();
-        assert_eq!(
-            folder_to_show(&t, Some("video")).unwrap(),
-            d.path().join("video")
-        );
+        // review 001 #4: only a folder of ours is shown – never "some folder with that name"
+        let ours = d.path().join("video");
+        std::fs::create_dir(&ours).unwrap();
+        crate::manifest::save(
+            &ours,
+            &crate::manifest::Manifest::new("https://a.example/", "0.1.0", "now"),
+        )
+        .unwrap();
+        std::fs::create_dir(d.path().join("Rechner.app")).unwrap();
+        assert_eq!(folder_to_show(&t, Some("video")).unwrap(), ours);
+        assert_eq!(folder_to_show(&t, Some("Rechner.app")).unwrap(), d.path());
         assert_eq!(folder_to_show(&t, Some("fehlt")).unwrap(), d.path());
         assert_eq!(folder_to_show(&t, Some("../x")).unwrap(), d.path());
         assert_eq!(folder_to_show(&t, None).unwrap(), d.path());
@@ -503,5 +511,25 @@ mod tests {
             AppErrorCode::TargetDirMissing
         );
         assert!(is_slide("0001_00-00-00.jpg") && !is_slide("x.jpg"));
+    }
+
+    /// Review 001 #2c: a slide that was swapped for a link is not served.
+    #[test]
+    fn a_slide_that_became_a_link_is_not_served() {
+        let f = finished();
+        let t = f.target.to_string_lossy().into_owned();
+        let tokens = SlideTokens::default();
+        let r = load_result(&t, "v ü", &tokens).unwrap().unwrap();
+        let token = r.slides[1]
+            .image_url
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string();
+        assert!(tokens.serve(&format!("/{token}")).is_some());
+        let slide = f.dir("v ü").join("slides/0002_00-00-03.jpg");
+        std::fs::remove_file(&slide).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", &slide).unwrap();
+        assert_eq!(tokens.serve(&format!("/{token}")), None);
     }
 }

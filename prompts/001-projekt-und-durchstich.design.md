@@ -419,7 +419,8 @@ Neue Abhängigkeiten (mit Begründung nach `docs/architecture.md`): `url`, `rfd`
       „kritisches CSS“ in die Seite – abgeschaltet (`inlineCritical: false`), die Seite hat kein Inline-Skript mehr.
       **Nicht gesehen: das echte Fenster in Benutzung** (kein Zugriff auf die App, keine Bildschirmaufnahme).
 - [x] Phase 5 Doku: `CLAUDE.md`, `README.md`, `TODO.md`, `docs/architecture.md`, `prompts/README.md`
-- [ ] Phase 6: unabhängiges Review (läuft), Abschlussprüfung, Bericht; danach Abnahme durch Marc
+- [x] Phase 6: unabhängiges Review eingearbeitet (Abschnitt „Externes Review“), `pnpm check` grün (59 Frontend-,
+      133 Rust-, 9 Skript-Tests), Debug-`.app` gebaut. **Offen: Abnahme im echten Fenster durch Marc.**
 
 ## Stand der Akzeptanzkriterien
 
@@ -434,3 +435,21 @@ Neue Abhängigkeiten (mit Begründung nach `docs/architecture.md`): `url`, `rfd`
 | 7 | Fehlen yt-dlp oder ffmpeg: sagt, was fehlt und wo gesucht wurde, startet nichts | **Tests** (`tool-status.spec`, `videos.store.spec`, `pipeline::programs_from`) und im Browser gesehen |
 | 8 | Tabellen sind GuiExpert Tables, mehrzeilige Texte `<editlicious-editor>`; per Tastatur bedienbar | **im Browser gesehen**: beide Tabellen, Editor in Ergebnis und Einstellungen; Tippen und Tab in der Liste. Reiter mit Pfeiltasten und die Dialoge per Tastatur: nur im Code, nicht durchgespielt |
 | 9 | CSP strikt bis auf begründete Ausnahmen; kein `invoke()` außerhalb der Fassaden | **Test** `scripts/architecture.test.mjs`; CSP begründet in `docs/architecture.md`; Produktions-Build unter dieser CSP im Browser. Im echten WebView (`tauri://`, Schema `knslide`) nicht gesehen |
+
+## Externes Review (01.12.2026) – Befunde und was daraus wurde
+
+Ein Agent, der den Code nicht geschrieben hat, las die Rust-Seite gegen `CLAUDE.md` §4. Kein kritischer Befund;
+Argument-Bau, Protokollzeilen, VTT-Parser, Geheimnisse und die Prüfung der Claude-CLI hielten. Jeder behobene
+Punkt bekam zuerst einen roten Test (rot gesehen), dann den Fix.
+
+| # | Befund | Entscheidung | Test |
+|---|---|---|---|
+| 1 | Das Fenster nennt Programmpfade: `tools.*Path` (und `target.dir`) kommen als Text über `save_settings` | **offen, Marcs Entscheidung.** So steht es im Auftrag („Einstellungen: Werkzeugpfade“) und so macht es Files and Folders; geprüft wird absolut/lokal/ausführbar. Strenger wäre ein Dateidialog in Rust je Pfad. Regel in `CLAUDE.md` präzisiert | – |
+| 2 | Links im eigenen Ordner führen hinaus: `ai` als Link, vorhersagbarer Temp-Name `…tmp-<pid>`, Slides als Links | **behoben:** `write_atomic` mit Zufallsnamen und `create_new`; `ai/` muss ein echter Ordner sein; gelesen wird nur, was eine normale Datei ist (Manifest, Texte, Slides, Video); ein Link unter `video.*`/`subtitles.*` wird vor dem Download entfernt | `fs_atomic::a_planted_link_is_never_written_through`, `pipeline::links_inside_our_folder_are_not_followed`, `result::a_slide_that_became_a_link_is_not_served`, `manifest::a_manifest_that_is_no_plain_file_is_not_read` |
+| 3 | Reine Playlist-/Kanal-URLs und Live-Streams: `--no-playlist` reicht nicht, Metadaten und Video können auseinanderfallen, ein Live-Stream läuft endlos | **behoben:** `--playlist-items=1` und `--match-filters=!is_live` in jedem Aufruf (mit echtem yt-dlp geprüft). **Nicht** eingeführt: eine Liste erlaubter Hosts (yt-dlp kann viele Seiten; eigener Prompt, falls gewünscht) | `ytdlp::the_probe` |
+| 4 | „Ordner zeigen“ startet Programme: `open <Ordner>` öffnet ein `.app`-Bündel | **behoben:** nur der Zielordner oder ein Ordner mit unserem Manifest, und nur zeigen (`open -R`, `explorer /select,`); der Prozess wird abgewartet | `result::tokens_of_old_folders_are_forgotten_and_the_folder_to_show` |
+| 5 | Ein fertiger KI-Text wird zu `needsAi`, wenn später ohne Anbieter gestartet wird | **behoben:** ein fertiger Text bleibt; mit Anbieter wird er behalten, wenn derselbe Anbieter und dasselbe Modell ihn schrieb. Offen: Änderungen an Sprache, Bildern oder Sprechtext lösen keine neue Anfrage aus | `pipeline::a_finished_ai_text_survives_a_run_without_a_provider` |
+| 6 | Felder eines fremden Manifests ungeprüft (Sprache landet außerhalb des Markenblocks in der KI-Anfrage); Text vor dem ersten Abschnitt der KI-Antwort | **behoben:** Titel, Kanal, Sprache, Video-Id, Dateiname und Zahlen werden beim Laden wie Netzdaten behandelt; die Antwort zählt ab ihrem ersten Abschnitt. Offen: Markdown aus den Untertiteln (z. B. ein Bildverweis) steht unverändert in `notes.md` | `manifest::what_a_manifest_says_is_cleaned_on_load`, `ai::request::answers_are_checked` |
+| 7 | Kopfband-Regel verschmilzt Seiten ohne Überschrift (leerer oberer Rand) | **behoben:** die Regel gilt nur, wenn das Kopfband etwas zeigt. Testvideo unverändert 90 Slides | `slides::pages_without_a_heading_are_not_merged_by_the_header_rule` |
+| 8 | Prozesse: Warten auf stderr ohne Grenze; beim Beenden der App läuft ein Job weiter; `run_version` erbt die Umgebung | **behoben:** stderr höchstens 2 s nach Programmende; beim Beenden der App wird der Job abgebrochen (bis 4 s). **Offen:** `run_version` (nur `--version` lokaler Programme) | `proc::a_runaway_that_keeps_stderr_open_does_not_block_the_end` |
+| 9 | Kleineres: Manifest beim Fortsetzen doppelt gelesen; späteres `init` der CLI mit Werkzeugen endete als „abgebrochen“; Spurname `all`; unbegrenzt viele Bild-Threads; Pipe statt Datei blockiert das Lesen; `is_dir` auf der Laufzeit | **behoben** (URL wird nach dem zweiten Lesen erneut verglichen; einmal unsicher = unsicher; `all` ist kein Spurname; höchstens acht Bilder gleichzeitig; nur normale Dateien werden geöffnet). **Bewusst so:** Marken und Tokens aus `RandomState` (pro Prozess zufällig verschlüsselt, wie in Files and Folders) statt eines eigenen Zufallsgenerators | `ai::claude_cli::a_cli_with_tools_is_ended_at_once`, `transcript::track::the_list_of_yt_dlp_is_read_defensively` |

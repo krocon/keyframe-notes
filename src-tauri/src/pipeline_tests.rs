@@ -701,6 +701,83 @@ fn errors_and_bad_answers_of_the_ai() {
     assert_eq!(states(&f.manifest("v")), [StageState::Done; 7]);
 }
 
+/// Review 001 #5: switching the provider off must not throw away what an AI already wrote.
+#[test]
+fn a_finished_ai_text_survives_a_run_without_a_provider() {
+    let f = Fixture::new();
+    let (r, _) = f.run(
+        &f.env(Some(fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]))),
+        "v",
+    );
+    assert_eq!(r.unwrap(), None);
+    let before = std::fs::read(f.dir("v").join("remake-prompt.md")).unwrap();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(states(&f.manifest("v")), [StageState::Done; 7]);
+    assert_eq!(
+        f.manifest("v").stage(StageId::Summary).extra["provider"],
+        "fixed"
+    );
+    assert_eq!(
+        std::fs::read(f.dir("v").join("remake-prompt.md")).unwrap(),
+        before
+    );
+    // and the provider is not asked again when it is back
+    let nobody = fixed(vec![]);
+    let (r, _) = f.run(&f.env(Some(nobody.clone())), "v");
+    assert_eq!(r.unwrap(), None);
+    assert!(nobody.asked.lock().unwrap().is_empty());
+}
+
+/// Review 001 #2a/#2c: a link inside our folder never leads the app out of it.
+#[test]
+fn links_inside_our_folder_are_not_followed() {
+    let f = Fixture::new();
+    let (r, _) = f.run(&f.env(None), "v");
+    assert_eq!(r.unwrap(), None);
+    let outside = f.target.parent().unwrap().join("draussen");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("slide-01.jpg"), "privat").unwrap();
+    let ai = f.dir("v").join("ai");
+    std::fs::remove_dir_all(&ai).unwrap();
+    std::os::unix::fs::symlink(&outside, &ai).unwrap();
+    let (r, _) = f.run(
+        &f.env(Some(fixed(vec![Ok(SUMMARY.into()), Ok(ANALYSIS.into())]))),
+        "v",
+    );
+    assert_eq!(r.unwrap().unwrap().code, AppErrorCode::Io);
+    assert_eq!(
+        files(&outside),
+        ["slide-01.jpg"],
+        "nothing was deleted or written outside"
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.join("slide-01.jpg")).unwrap(),
+        "privat"
+    );
+    assert_eq!(
+        f.manifest("v").stage(StageId::Summary).state,
+        StageState::Failed
+    );
+    // the video swapped for a link: it is not ours any more
+    std::fs::remove_file(&ai).unwrap();
+    let video = f.dir("v").join("video.webm");
+    std::fs::remove_file(&video).unwrap();
+    std::os::unix::fs::symlink(outside.join("slide-01.jpg"), &video).unwrap();
+    let mut env = f.env(None);
+    env.slides.max = 5;
+    let calls = f.calls("ff-calls.log").len();
+    let (r, _) = f.run(&env, "v");
+    assert_eq!(r.unwrap(), None);
+    // the link was unlinked and the download ran again; what it pointed to is untouched
+    assert!(std::fs::symlink_metadata(&video).unwrap().is_file());
+    assert_eq!(
+        std::fs::read_to_string(outside.join("slide-01.jpg")).unwrap(),
+        "privat"
+    );
+    assert!(f.calls("ff-calls.log").len() > calls);
+}
+
 #[test]
 fn helpers() {
     assert_eq!(spread(3, 8), [0, 1, 2]);

@@ -248,6 +248,20 @@ impl Detector {
     }
 }
 
+/// Whether the upper rows show anything at all. An empty margin is the same on every page –
+/// it says nothing about "the same page".
+pub fn header_has_content(header: &[u8]) -> bool {
+    if header.is_empty() {
+        return false;
+    }
+    let mean = header.iter().map(|&p| u32::from(p)).sum::<u32>() / header.len() as u32;
+    let marked = header
+        .iter()
+        .filter(|&&p| u32::from(p).abs_diff(mean) > u32::from(HEADER_TOLERANCE))
+        .count();
+    marked * 100 >= header.len()
+}
+
 /// A slide: where its page stands and which frame is its picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pick {
@@ -266,7 +280,10 @@ pub fn select(candidates: &[Candidate], params: &SlideParams) -> Vec<Pick> {
     for c in candidates {
         let same = |hash: u64| phash::hamming(c.hash, hash) <= params.same_threshold;
         if let Some((last, header)) = kept.last_mut()
-            && (same(last.hash) || (params.merge_growing && header_same(header, &c.header)))
+            && (same(last.hash)
+                || (params.merge_growing
+                    && header_has_content(&c.header)
+                    && header_same(header, &c.header)))
         {
             last.end = c.end;
             last.pick = c.pick;
@@ -512,6 +529,29 @@ pub(crate) mod tests {
         );
         assert_eq!(infos[1].file, "0002_00-00-09.jpg");
         assert_eq!(infos[0].hash.len(), 16);
+    }
+
+    /// Review 001 #7: pages without a heading (an empty upper margin) are not "one page that grew".
+    #[test]
+    fn pages_without_a_heading_are_not_merged_by_the_header_rule() {
+        let params = SlideParams::default();
+        let blank_top = |blocks: usize, shade: u8| {
+            let mut f = page(1, blocks);
+            f[..26 * WIDTH].fill(40);
+            for v in f[26 * WIDTH..].iter_mut().filter(|v| **v != 40) {
+                *v = shade;
+            }
+            f
+        };
+        let mut frames = standing(&blank_top(2, 220), 6);
+        frames.extend(standing(&blank_top(9, 120), 6));
+        let c = feed(&frames, &params);
+        assert_eq!(c.len(), 2);
+        assert!(
+            phash::hamming(c[0].hash, c[1].hash) > params.same_threshold,
+            "the pages differ"
+        );
+        assert_eq!(select(&c, &params).len(), 2);
     }
 
     #[test]

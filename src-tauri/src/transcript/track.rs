@@ -19,6 +19,8 @@ pub struct Track {
 /// `zh-Hans`, `de-orig`) – so it never starts like an option.
 pub fn valid_name(name: &str) -> bool {
     (1..=35).contains(&name.len())
+        // a word of yt-dlp's own: `--sub-langs=all` would fetch every track
+        && !name.eq_ignore_ascii_case("all")
         && name
             .split('-')
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
@@ -103,7 +105,8 @@ mod tests {
         );
         assert!(!valid_name(&"a".repeat(36)));
         assert!(!valid_name(""));
-        for bad in ["--exec", "-x", "x-", "a--b", "-"] {
+        // "all" is a word of yt-dlp's own, not a language
+        for bad in ["--exec", "-x", "x-", "a--b", "-", "all", "ALL"] {
             assert!(!valid_name(bad), "{bad}");
         }
     }

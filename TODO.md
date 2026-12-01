@@ -16,6 +16,11 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 
 ## 2. Prompt 001, Reste
 
+- **Aus dem Review (Design 001, „Externes Review“), Marcs Entscheidung:** Programmpfade und Zielordner nur noch
+  über Dateidialoge in Rust setzen statt als Text aus dem Fenster (#1)? Eine Liste erlaubter Hosts für URLs (#3)?
+- Aus dem Review, klein: `run_version` mit sauberer Umgebung (#8); KI-Stufe neu anfragen, wenn sich Sprache,
+  Bilder oder Sprechtext geändert haben (#5); Markdown aus Untertiteln in `notes.md` entschärfen (#6).
+
 - Nach der Abnahme: Prompt und Design nach `prompts/done/` verschieben (`git mv`), Index anpassen.
 - Die Kennzahl „Slides“ zählt Sprecherbilder mit (Testvideo: etwa 6 von 90).
 

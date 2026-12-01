@@ -375,6 +375,13 @@ impl JobManager {
         }
     }
 
+    /// Cancels whatever runs – for the end of the app: no program may outlive the window.
+    pub fn cancel_all(&self) {
+        if let Some((_, cancel)) = &*self.current.lock().unwrap_or_else(|e| e.into_inner()) {
+            cancel.cancel();
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.current
             .lock()

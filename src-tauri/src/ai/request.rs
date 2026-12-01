@@ -320,6 +320,19 @@ pub fn has_sections(answer: &str, lang: OutLang, with_visual: bool) -> bool {
         .all(|heading| answer.lines().any(|l| l.trim() == *heading))
 }
 
+/// The answer from its first section on – what a model wrote in front of it is dropped.
+pub fn from_first_section(answer: &str, lang: OutLang) -> &str {
+    let first = analysis_headings(lang)[0];
+    let mut offset = 0;
+    for line in answer.split_inclusive('\n') {
+        if line.trim() == first {
+            return &answer[offset..];
+        }
+        offset += line.len();
+    }
+    answer
+}
+
 /// `remake-prompt.md`: a prompt that stands on its own – its reader has never seen the
 /// video. `analysis` is the answer of the AI (sections 3, 4 and – with pictures – 5).
 pub fn remake_prompt(
@@ -581,6 +594,14 @@ mod tests {
             OutLang::De,
             false
         ));
+        assert_eq!(
+            from_first_section("Gern, hier ist es:\n\n## 3. Dramaturgie\nx", OutLang::De),
+            "## 3. Dramaturgie\nx"
+        );
+        assert_eq!(
+            from_first_section("ohne Abschnitt", OutLang::De),
+            "ohne Abschnitt"
+        );
     }
 
     #[test]

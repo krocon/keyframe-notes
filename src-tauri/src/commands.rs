@@ -35,6 +35,8 @@ const MAX_TEXT: usize = 256 * 1024;
 pub struct AppState {
     pub jobs: Arc<JobManager>,
     pub tokens: Arc<SlideTokens>,
+    /// Slide pictures being read right now.
+    pub slide_reads: Arc<std::sync::atomic::AtomicUsize>,
     keys: OnceLock<Arc<Keychain>>,
 }
 
@@ -150,13 +152,15 @@ pub async fn pick_target_dir<R: Runtime>(
 ) -> Result<Option<String>, AppError> {
     let config = config_dir(&app)?;
     let c = config.clone();
+    // the look at the disk happens on a worker, not on the runtime
     let last = blocking("Reading the settings", move || {
-        Ok(settings::load(&c).settings.target.dir)
+        let dir = settings::load(&c).settings.target.dir;
+        Ok(Some(dir).filter(|d| Path::new(d).is_dir()))
     })
     .await?;
     let mut dialog = rfd::AsyncFileDialog::new().set_parent(&window);
-    if Path::new(&last).is_dir() {
-        dialog = dialog.set_directory(&last);
+    if let Some(last) = &last {
+        dialog = dialog.set_directory(last);
     }
     let Some(folder) = dialog.pick_folder().await else {
         return Ok(None);
@@ -333,20 +337,26 @@ pub async fn show_target_folder(
 ) -> Result<(), AppError> {
     blocking("Showing the folder", move || {
         let dir = result::folder_to_show(&target_dir, target_name.as_deref())?;
-        // no shell: the program of the system with the folder as its only argument
-        let program = if cfg!(target_os = "macos") {
-            "/usr/bin/open"
+        // no shell. The folder is *revealed* in the file manager, never opened: "opening" a
+        // folder that is an app bundle would start it
+        let mut cmd = if cfg!(target_os = "macos") {
+            let mut c = std::process::Command::new("/usr/bin/open");
+            c.arg("-R").arg(&dir);
+            c
         } else if cfg!(windows) {
-            "explorer.exe"
+            let mut c = std::process::Command::new("explorer.exe");
+            c.arg(format!("/select,{}", dir.display()));
+            c
         } else {
-            "xdg-open"
+            let mut c = std::process::Command::new("xdg-open");
+            c.arg(&dir);
+            c
         };
-        std::process::Command::new(program)
-            .arg(&dir)
-            .stdin(std::process::Stdio::null())
+        // waited for, so no finished child is left behind
+        cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn()
+            .status()
             .map(|_| ())
             .map_err(|e| AppError::from_io(&e, &dir))
     })
@@ -386,6 +396,18 @@ pub async fn delete_ai_key(state: State<'_, AppState>) -> Result<(), AppError> {
         keys.delete(ANTHROPIC_ACCOUNT)
     })
     .await
+}
+
+/// Pictures read at the same time; more are answered with 503.
+pub const MAX_SLIDE_READS: usize = 8;
+
+/// The answer for "too many at once".
+pub fn slide_busy_response() -> tauri::http::Response<Vec<u8>> {
+    tauri::http::Response::builder()
+        .status(503)
+        .header("retry-after", "1")
+        .body(Vec::new())
+        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
 }
 
 /// The answer of the scheme `knslide`: the picture behind a token, or 404.

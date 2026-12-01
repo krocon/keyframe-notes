@@ -32,14 +32,21 @@ pub fn run() {
         .manage(commands::AppState::default())
         // slide pictures: only through a token that `load_result` handed out
         .register_asynchronous_uri_scheme_protocol(result::SCHEME, |ctx, request, responder| {
-            let tokens = ctx
-                .app_handle()
-                .state::<commands::AppState>()
-                .tokens
-                .clone();
+            use std::sync::atomic::Ordering;
+            let state = ctx.app_handle().state::<commands::AppState>();
+            let reads = state.slide_reads.clone();
+            if reads.fetch_add(1, Ordering::SeqCst) >= commands::MAX_SLIDE_READS {
+                reads.fetch_sub(1, Ordering::SeqCst);
+                responder.respond(commands::slide_busy_response());
+                return;
+            }
+            let tokens = state.tokens.clone();
             let path = request.uri().path().to_owned();
             // reading a picture may take a moment: never on the main thread
-            std::thread::spawn(move || responder.respond(commands::slide_response(&tokens, &path)));
+            std::thread::spawn(move || {
+                responder.respond(commands::slide_response(&tokens, &path));
+                reads.fetch_sub(1, Ordering::SeqCst);
+            });
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
@@ -60,6 +67,17 @@ pub fn run() {
             commands::set_ai_key,
             commands::delete_ai_key,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Keyframe Notes");
+        .build(tauri::generate_context!())
+        .expect("error while building Keyframe Notes")
+        .run(|app, event| {
+            // the window closes while a job runs: its programs end with it
+            if let tauri::RunEvent::Exit = event {
+                let jobs = app.state::<commands::AppState>().jobs.clone();
+                jobs.cancel_all();
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
+                while jobs.busy() && std::time::Instant::now() < until {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            }
+        });
 }
