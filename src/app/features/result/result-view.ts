@@ -100,6 +100,17 @@ import { SlideTable } from './slide-table';
                 t.slidesCount(store.keptSlides().length, all.length, store.excludedCount())
               }}</span>
               <span class="spacer"></span>
+              @if (store.speakers().length; as speakers) {
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="store.locked() || store.saving()"
+                  (click)="store.excludeSpeakers()"
+                >
+                  <i class="fa fa-user-times" aria-hidden="true"></i>
+                  {{ t.excludeSpeakers(speakers) }}
+                </button>
+              }
               @if (store.slidesView() === 'grid') {
                 <button
                   type="button"

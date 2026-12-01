@@ -12,6 +12,12 @@ export const MODELS = [
   'claude-fable-5-2',
 ] as const;
 
+/**
+ * Rust `settings::CONSENT_VERSION`: what "what is sent where" says today. A consent to an
+ * older text does not count (since 2: every slide as a small picture, also to the CLI).
+ */
+export const CONSENT_VERSION = 2;
+
 /** Rust `slides::SlideParams`. */
 export interface SlideSettings {
   readonly changeThreshold: number;
@@ -41,6 +47,8 @@ export interface Settings {
     readonly images: boolean;
     readonly fallbacks: boolean;
     readonly consent: readonly AiProviderKind[];
+    /** The version of "what is sent where" that was confirmed ({@link CONSENT_VERSION}). */
+    readonly consentVersion: number;
   };
   readonly ui: { readonly language: UiLanguage };
 }
@@ -72,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
     images: true,
     fallbacks: true,
     consent: [],
+    consentVersion: 0,
   },
   ui: { language: 'system' },
 };

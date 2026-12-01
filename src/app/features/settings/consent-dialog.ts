@@ -18,7 +18,7 @@ import { SETTINGS_TEXTS } from './settings-texts';
         <ul>
           <li>{{ t.consentItems.transcript }}</li>
           <li>{{ t.consentItems.numbers }}</li>
-          @if (provider === 'anthropic' && ai().images) {
+          @if (ai().images) {
             <li>{{ t.consentItems.images }}</li>
           }
         </ul>

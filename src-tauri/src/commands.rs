@@ -297,7 +297,9 @@ fn provider_of(
         return Ok(None);
     }
     // nothing is sent anywhere before the user confirmed what goes where
-    if !settings.ai.consent.contains(&kind) {
+    if !settings.ai.consent.contains(&kind)
+        || settings.ai.consent_version != settings::CONSENT_VERSION
+    {
         return Err(AppError::new(
             AppErrorCode::InvalidSettings,
             "The AI provider was not confirmed",
@@ -606,6 +608,7 @@ mod tests {
             ai: AiSettings {
                 provider,
                 consent: if consent { vec![provider] } else { vec![] },
+                consent_version: settings::CONSENT_VERSION,
                 ..AiSettings::default()
             },
             ..Settings::default()

@@ -9,6 +9,7 @@ const EN = {
     notes: 'Notes',
     transcript: 'Transcript',
     summary: 'Summary',
+    visualStyle: 'Visual style',
     remakePrompt: 'Remake prompt',
   },
   tabList: 'Parts of the result',
@@ -27,6 +28,9 @@ const EN = {
     out ? `${kept} of ${all} · ${out} sorted out` : `${all} slides`,
   gridHint:
     'Arrow keys move, Enter or a double click sorts a slide out – or takes it back in. Nothing is deleted.',
+  keySlide: 'key slide',
+  speaker: 'speaker',
+  excludeSpeakers: (n: number) => `Sort out the ${n} speaker ${n === 1 ? 'picture' : 'pictures'}`,
   exclude: 'Sort out',
   include: 'Take back in',
   notesEdited: 'The notes were edited by hand and no longer follow the slides.',
@@ -67,6 +71,8 @@ const EN = {
     no_transcript: 'There is no transcript.',
     no_video: 'The video was not loaded.',
     no_slides: 'There are no slides.',
+    images_off: 'Sending slides as pictures is switched off in the settings.',
+    no_images: 'This AI provider takes no pictures.',
     no_probe: 'The video could not be looked up.',
   },
 };

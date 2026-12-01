@@ -49,7 +49,9 @@ export const VIDEOS_TEXTS_DE: Translation<VideosTexts> = {
     transcript: 'Sprechtext',
     slides: 'Slides',
     notes: 'Mitschrift',
+    slideReview: 'Slides ansehen',
     summary: 'Zusammenfassung',
+    visualStyle: 'Bildsprache',
     remakePrompt: 'Nachbau-Prompt',
   },
   status: {

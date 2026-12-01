@@ -24,6 +24,7 @@ export function result(over: Partial<VideoResult> = {}): VideoResult {
         thumbUrl: 'knslide://localhost/KN1t',
         text: 'Erster Text.',
         excluded: false,
+        key: false,
       },
       {
         n: 2,
@@ -33,6 +34,7 @@ export function result(over: Partial<VideoResult> = {}): VideoResult {
         thumbUrl: 'knslide://localhost/KN2t',
         text: '',
         excluded: false,
+        key: false,
       },
     ],
     numbers: {
@@ -49,9 +51,12 @@ export function result(over: Partial<VideoResult> = {}): VideoResult {
       'notes',
       'transcript',
       'summary',
+      'visualStyle',
       'remakePrompt',
       'summaryRequest',
       'remakeRequest',
+      'slideReviewRequest',
+      'visualStyleRequest',
     ],
     edited: [],
     ...over,

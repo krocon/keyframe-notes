@@ -49,7 +49,9 @@ const EN = {
     transcript: 'Transcript',
     slides: 'Slides',
     notes: 'Notes',
+    slideReview: 'Slide review',
     summary: 'Summary',
+    visualStyle: 'Visual style',
     remakePrompt: 'Remake prompt',
   },
   status: {

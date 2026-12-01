@@ -40,7 +40,7 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTexts> = {
   model: 'Modell',
   aiLanguage: 'Sprache der KI-Texte',
   aiLanguages: { video: 'wie das Video', de: 'Deutsch', en: 'Englisch' },
-  images: 'Bis zu acht Slides mitschicken (nur Anthropic-API)',
+  images: 'Slides als Bilder mitschicken (Slides ansehen, Bildsprache, Nachbau-Prompt)',
   fallbacks: 'Ein anderes Modell antworten lassen, wenn das gewählte ablehnt',
   key: 'API-Schlüssel',
   keyStored: 'Ein Schlüssel liegt im Schlüsselbund des Systems.',
@@ -58,10 +58,10 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTexts> = {
   consentItems: {
     transcript: 'den Sprechtext des Videos, mit Titel und Kanal',
     numbers: 'die gezählten Kennzahlen (Dauer, Wörter, Slides)',
-    images: 'bis zu acht Slides als Bilder',
+    images: 'die Slides als Bilder: jeden Slide klein (höchstens 120) und bis zu acht davon größer',
   },
   consentCli:
-    'Die Claude-CLI läuft auf diesem Rechner ohne Werkzeuge in einem leeren Ordner und schickt den Text an ihren eigenen Anbieter.',
+    'Die Claude-CLI läuft auf diesem Rechner ohne Werkzeuge in einem leeren Ordner und schickt Text und Bilder an ihren eigenen Anbieter.',
   consentOnce:
     'Gefragt wird einmal je Anbieter. In den Einstellungen lässt sich der Anbieter jederzeit abschalten.',
   consentYes: 'Einverstanden und starten',

@@ -13,7 +13,14 @@ import { APP_ERROR_CODES, AppErrorCode } from '../../core/error/app-error';
 import { VideosStore } from '../videos/videos.store';
 import { RESULT_TEXTS } from './result-texts';
 
-export const RESULT_TABS = ['slides', 'notes', 'transcript', 'summary', 'remakePrompt'] as const;
+export const RESULT_TABS = [
+  'slides',
+  'notes',
+  'transcript',
+  'summary',
+  'visualStyle',
+  'remakePrompt',
+] as const;
 export type ResultTab = (typeof RESULT_TABS)[number];
 type TextTab = Exclude<ResultTab, 'slides'>;
 
@@ -22,6 +29,7 @@ const TEXT_TABS: Readonly<Record<TextTab, { stage: StageId; request?: ArtefactKi
   notes: { stage: 'notes' },
   transcript: { stage: 'transcript' },
   summary: { stage: 'summary', request: 'summaryRequest' },
+  visualStyle: { stage: 'visualStyle', request: 'visualStyleRequest' },
   remakePrompt: { stage: 'remakePrompt', request: 'remakeRequest' },
 };
 
@@ -98,6 +106,10 @@ export class ResultStore {
   readonly keptSlides = computed(() => (this._result()?.slides ?? []).filter((s) => !s.excluded));
   readonly excludedCount = computed(
     () => (this._result()?.slides ?? []).filter((s) => s.excluded).length,
+  );
+  /** Speaker pictures (as an AI judged them) that are not sorted out yet. */
+  readonly speakers = computed(() =>
+    (this._result()?.slides ?? []).filter((s) => s.kind === 'speaker' && !s.excluded),
   );
   /** The notes were edited by hand: they no longer follow the slides. */
   readonly notesEdited = computed(() => this._result()?.edited.includes('notes') ?? false);
@@ -217,6 +229,14 @@ export class ResultStore {
     await this.change((dir, name) =>
       this.api.setSlidesExcluded(dir, name, [slide.n], !slide.excluded),
     );
+  }
+
+  /** Sorts out every picture an AI called a speaker picture – on the button, never by itself. */
+  async excludeSpeakers(): Promise<void> {
+    const numbers = this.speakers().map((s) => s.n);
+    if (numbers.length > 0) {
+      await this.change((dir, name) => this.api.setSlidesExcluded(dir, name, numbers, true));
+    }
   }
 
   /** Writes the notes again from the slides – also over notes that were edited by hand. */

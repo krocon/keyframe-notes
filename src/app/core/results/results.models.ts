@@ -5,9 +5,12 @@ export const ARTEFACT_KINDS = [
   'notes',
   'transcript',
   'summary',
+  'visualStyle',
   'remakePrompt',
   'summaryRequest',
   'remakeRequest',
+  'slideReviewRequest',
+  'visualStyleRequest',
 ] as const;
 export type ArtefactKind = (typeof ARTEFACT_KINDS)[number];
 
@@ -32,7 +35,14 @@ export interface SlideView {
   readonly text: string;
   /** The user sorted the slide out: still on disk, no part of notes, numbers or AI requests. */
   readonly excluded: boolean;
+  /** What an AI says the picture shows, if it looked (Rust `slides::SlideKind`). */
+  readonly kind?: SlideKind;
+  /** One of the pages that show best how the video is made. */
+  readonly key: boolean;
 }
+
+/** Rust `slides::SlideKind`. */
+export type SlideKind = 'slide' | 'title' | 'speaker' | 'other';
 
 /** Rust `notes::Numbers`. */
 export interface Numbers {
@@ -63,5 +73,5 @@ export interface VideoResult {
 }
 
 /** The texts that can be edited and saved (Rust `edit::stage_of`). */
-export const EDITABLE_KINDS = ['notes', 'summary', 'remakePrompt'] as const;
+export const EDITABLE_KINDS = ['notes', 'summary', 'visualStyle', 'remakePrompt'] as const;
 export type EditableKind = (typeof EDITABLE_KINDS)[number];

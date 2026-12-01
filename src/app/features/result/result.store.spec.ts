@@ -198,7 +198,10 @@ describe('ResultStore', () => {
   }
 
   /** Opens a text tab and answers the read of its text. */
-  async function open(tab: 'notes' | 'transcript' | 'summary' | 'remakePrompt', text: string) {
+  async function open(
+    tab: 'notes' | 'transcript' | 'summary' | 'visualStyle' | 'remakePrompt',
+    text: string,
+  ) {
     store.selectTab(tab);
     await settle();
     api.reads[api.reads.length - 1].resolve(text);
@@ -422,5 +425,64 @@ describe('ResultStore', () => {
     // nothing to release: nothing is asked
     await store.release();
     expect(api.released).toHaveLength(1);
+  });
+  it('offers the speaker pictures an AI found for sorting out – all at once, on request', async () => {
+    const slides = [1, 2, 3, 4].map((n) => ({
+      ...result().slides[0],
+      n,
+      kind: n % 2 === 0 ? ('speaker' as const) : ('slide' as const),
+      key: n === 1,
+      excluded: n === 4,
+    }));
+    await ready({ slides });
+    // slide 4 is a speaker picture too, but sorted out already
+    expect(store.speakers().map((s) => s.n)).toEqual([2]);
+    await store.excludeSpeakers();
+    expect(api.excludedCalls).toEqual([{ numbers: [2], excluded: true }]);
+    expect(store.speakers()).toEqual([]);
+    // nothing left to sort out: nobody is asked
+    await store.excludeSpeakers();
+    expect(api.excludedCalls).toHaveLength(1);
+  });
+
+  it('shows the visual style as a text of its own – or the request for it', async () => {
+    await ready();
+    await open('visualStyle', '## Seitentypen');
+    expect(api.reads[api.reads.length - 1].kind).toBe('visualStyle');
+    expect(store.panel()).toMatchObject({ kind: 'text', isRequest: false });
+    expect(store.editMode()).toBe('edit');
+    // pictures are switched off: the tab says why there is nothing
+    selectNamed('ohne bilder');
+    await settle();
+    api.loads[api.loads.length - 1].resolve(
+      result({
+        targetName: 'ohne bilder',
+        stages: {
+          ...result().stages,
+          visualStyle: { state: 'skipped', reason: 'images_off' },
+        },
+        artefacts: ['notes', 'transcript', 'summary', 'remakePrompt'],
+      }),
+    );
+    await settle();
+    expect(store.panel()).toEqual({
+      kind: 'message',
+      text: 'Skipped, because something it needs is missing. Sending slides as pictures is switched off in the settings.',
+    });
+    // without a provider: the request, with its pictures next to it in the folder
+    selectNamed('ohne anbieter');
+    await settle();
+    api.loads[api.loads.length - 1].resolve(
+      result({
+        targetName: 'ohne anbieter',
+        stages: { ...result().stages, visualStyle: { state: 'needsAi' } },
+        artefacts: ['notes', 'transcript', 'visualStyleRequest'],
+      }),
+    );
+    await settle();
+    api.reads[api.reads.length - 1].resolve('# Request');
+    await settle();
+    expect(api.reads[api.reads.length - 1].kind).toBe('visualStyleRequest');
+    expect(store.editMode()).toBe('paste');
   });
 });

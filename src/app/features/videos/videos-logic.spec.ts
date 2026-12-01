@@ -112,6 +112,9 @@ describe('videos-logic', () => {
       stages: { ...r.stages, summary: 'done', remakePrompt: 'done' },
     } as VideoRow;
     expect(rowStatus(done)).toEqual({ kind: 'done', text: 'done' });
+    // the texts are written, but the request about the pictures still waits for an AI
+    const pictures = { ...done, stages: { ...done.stages, visualStyle: 'needsAi' } } as VideoRow;
+    expect(rowStatus(pictures).kind).toBe('needsAi');
     expect(clock(r.durationSeconds)).toBe('24:28');
   });
 

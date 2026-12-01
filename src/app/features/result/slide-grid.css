@@ -42,6 +42,14 @@ app-slide-grid {
     white-space: nowrap;
   }
 
+  & .kn-tile-key .fa-star {
+    color: var(--color-warning);
+  }
+
+  & .kn-tile-speaker .kn-tile-caption {
+    font-style: italic;
+  }
+
   /* sorted out: still there, but clearly not part of the result */
   & .kn-tile-excluded {
     & img {

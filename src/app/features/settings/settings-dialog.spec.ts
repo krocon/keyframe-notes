@@ -209,5 +209,55 @@ describe('settings', () => {
     expect(jobs.started).toHaveLength(1);
     expect(el.querySelector('dialog')).toBeNull();
     expect(settings.settings().ai.consent).toEqual(['anthropic']);
+    expect(settings.settings().ai.consentVersion).toBe(2);
+  });
+
+  it('asks again when the consent was given for an older text, and names the pictures for the CLI', async () => {
+    const settings = TestBed.inject(SettingsStore);
+    // confirmed once – when the CLI only got text (version 1 of "what is sent where")
+    await settings.save({
+      ...settings.settings(),
+      ai: {
+        ...settings.settings().ai,
+        provider: 'claudeCli',
+        consent: ['claudeCli', 'anthropic'],
+        consentVersion: 1,
+      },
+    });
+    const refreshed = TestBed.inject(ToolsStore).refresh();
+    tools.calls[0].resolve(report());
+    await refreshed;
+    const videos = TestBed.inject(VideosStore);
+    const id = videos.rows()[0].id;
+    videos.setUrl(id, 'https://a.example');
+    videos.setName(id, 'name');
+    jobs.answer();
+    await tick();
+    const fixture = TestBed.createComponent(ConsentDialog);
+    const el = fixture.nativeElement as HTMLElement;
+    await videos.start();
+    await fixture.whenStable();
+    expect(jobs.started).toHaveLength(0);
+    const text = el.querySelector('dialog')?.textContent ?? '';
+    expect(text).toContain('every slide small (at most 120)');
+    expect(text).toContain('sends text and pictures to its own provider');
+    button(el, 'Agree and start').click();
+    await tick();
+    await fixture.whenStable();
+    expect(jobs.started).toHaveLength(1);
+    // only this provider is confirmed for today's text – the old yes for the other is gone
+    expect(settings.settings().ai.consent).toEqual(['claudeCli']);
+    expect(settings.settings().ai.consentVersion).toBe(2);
+    // pictures switched off: the dialog does not name them
+    await settings.save({
+      ...settings.settings(),
+      ai: { ...settings.settings().ai, images: false, consent: [] },
+    });
+    jobs.emit({ type: 'done', state: 'done' });
+    jobs.answer();
+    await tick();
+    await videos.start();
+    await fixture.whenStable();
+    expect(el.querySelector('dialog')?.textContent).not.toContain('every slide small');
   });
 });

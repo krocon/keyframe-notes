@@ -9,6 +9,7 @@ export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
     notes: 'Mitschrift',
     transcript: 'Sprechtext',
     summary: 'Zusammenfassung',
+    visualStyle: 'Bildsprache',
     remakePrompt: 'Nachbau-Prompt',
   },
   tabList: 'Teile des Ergebnisses',
@@ -27,6 +28,10 @@ export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
     out ? `${kept} von ${all} · ${out} aussortiert` : `${all} Slides`,
   gridHint:
     'Pfeiltasten bewegen, Enter oder Doppelklick sortiert einen Slide aus – oder nimmt ihn wieder auf. Gelöscht wird nichts.',
+  keySlide: 'wichtige Seite',
+  speaker: 'Sprecher',
+  excludeSpeakers: (n: number) =>
+    n === 1 ? 'Das Sprecherbild aussortieren' : `Die ${n} Sprecherbilder aussortieren`,
   exclude: 'Aussortieren',
   include: 'Wieder aufnehmen',
   notesEdited: 'Die Mitschrift wurde von Hand bearbeitet und folgt den Slides nicht mehr.',
@@ -67,6 +72,8 @@ export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
     no_transcript: 'Es gibt keinen Sprechtext.',
     no_video: 'Das Video wurde nicht geladen.',
     no_slides: 'Es gibt keine Slides.',
+    images_off: 'Das Mitschicken der Slides als Bilder ist in den Einstellungen abgeschaltet.',
+    no_images: 'Dieser KI-Anbieter nimmt keine Bilder an.',
     no_probe: 'Das Video konnte nicht nachgesehen werden.',
   },
 };

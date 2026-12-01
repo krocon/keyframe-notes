@@ -7,7 +7,9 @@ export const STAGE_IDS = [
   'transcript',
   'slides',
   'notes',
+  'slideReview',
   'summary',
+  'visualStyle',
   'remakePrompt',
 ] as const;
 export type StageId = (typeof STAGE_IDS)[number];

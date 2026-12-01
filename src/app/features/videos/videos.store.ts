@@ -5,7 +5,7 @@ import { JobEvent, StageId, StageState } from '../../core/jobs/jobs.models';
 import { ClipboardApi } from '../../core/os/clipboard';
 import { ResultsApi } from '../../core/results/results-api';
 import { SettingsApi } from '../../core/settings/settings-api';
-import { AiProviderKind } from '../../core/settings/settings.models';
+import { AiProviderKind, CONSENT_VERSION } from '../../core/settings/settings.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { ToolsStore } from '../../core/tools/tools.store';
 import {
@@ -300,7 +300,9 @@ export class VideosStore {
       return;
     }
     const ai = this.settings.settings().ai;
-    if (ai.provider !== 'off' && !ai.consent.includes(ai.provider)) {
+    // a consent counts for the text it was given for – an older one is asked for again
+    const confirmed = ai.consentVersion === CONSENT_VERSION && ai.consent.includes(ai.provider);
+    if (ai.provider !== 'off' && !confirmed) {
       this._consentFor.set(ai.provider);
       return;
     }
@@ -321,7 +323,16 @@ export class VideosStore {
     }
     const s = this.settings.settings();
     try {
-      await this.settings.save({ ...s, ai: { ...s.ai, consent: [...s.ai.consent, provider] } });
+      // what other providers were told before today's text does not carry over
+      const others = s.ai.consentVersion === CONSENT_VERSION ? s.ai.consent : [];
+      await this.settings.save({
+        ...s,
+        ai: {
+          ...s.ai,
+          consent: [...others.filter((p) => p !== provider), provider],
+          consentVersion: CONSENT_VERSION,
+        },
+      });
     } catch (err) {
       this._message.set(errorText(toAppError(err)));
       return;

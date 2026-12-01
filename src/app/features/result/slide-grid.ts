@@ -160,7 +160,23 @@ export class SlideGrid {
         dom.appendChild(cell, img);
         const caption = dom.createElement<HTMLSpanElement>('span');
         dom.addClass(caption, 'kn-tile-caption');
-        dom.appendChild(caption, dom.createText(`${slide.n} · ${clock(slide.time)}`));
+        // what an AI said about the picture – texts of ours, never text of the answer
+        if (slide.key) {
+          dom.addClass(cell, 'kn-tile-key');
+          const star = dom.createElement<HTMLElement>('i');
+          star.className = 'fa fa-star';
+          dom.setAttribute(star, 'title', RESULT_TEXTS.keySlide);
+          dom.setAttribute(star, 'aria-label', RESULT_TEXTS.keySlide);
+          dom.appendChild(caption, star);
+        }
+        const speaker = slide.kind === 'speaker' ? ` · ${RESULT_TEXTS.speaker}` : '';
+        if (speaker) {
+          dom.addClass(cell, 'kn-tile-speaker');
+        }
+        dom.appendChild(
+          caption,
+          dom.createText(`${slide.key ? ' ' : ''}${slide.n} · ${clock(slide.time)}${speaker}`),
+        );
         dom.appendChild(cell, caption);
         return undefined;
       },

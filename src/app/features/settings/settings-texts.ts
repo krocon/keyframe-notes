@@ -40,7 +40,7 @@ const EN = {
   model: 'Model',
   aiLanguage: 'Language of the AI texts',
   aiLanguages: { video: 'like the video', de: 'German', en: 'English' },
-  images: 'Send up to eight slides along (Anthropic API only)',
+  images: 'Send the slides as pictures (slide review, visual style, remake prompt)',
   fallbacks: 'Let another model answer if the chosen one declines',
   key: 'API key',
   keyStored: 'A key is stored in the keychain of the system.',
@@ -57,10 +57,11 @@ const EN = {
   consentItems: {
     transcript: 'the transcript of the video, with title and channel',
     numbers: 'the counted numbers (duration, words, slides)',
-    images: 'up to eight slides as pictures',
+    images:
+      'the slides as pictures: every slide small (at most 120), and up to eight of them larger',
   },
   consentCli:
-    'The Claude CLI runs on this computer without tools in an empty folder and sends the text to its own provider.',
+    'The Claude CLI runs on this computer without tools in an empty folder and sends text and pictures to its own provider.',
   consentOnce:
     'You are asked once per provider. You can switch the provider off in the settings at any time.',
   consentYes: 'Agree and start',

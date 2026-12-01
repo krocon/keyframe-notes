@@ -139,7 +139,7 @@ export function rowStatus(row: VideoRow): RowStatus {
     return { kind: 'cancelled', text: t.status.cancelled };
   }
   if (row.stages.remakePrompt !== undefined && !row.inJob) {
-    const needsAi = row.stages.summary === 'needsAi' || row.stages.remakePrompt === 'needsAi';
+    const needsAi = Object.values(row.stages).includes('needsAi');
     return needsAi
       ? { kind: 'needsAi', text: t.status.needsAi }
       : { kind: 'done', text: t.status.done };
