@@ -17,6 +17,8 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
   Erkennung nur gegen ein nachgestelltes `whisper-cli`; die Aufrufe stammen aus dem Quelltext von whisper.cpp 1.9.6.
   Danach: `KN_E2E_TARGET=<Ordner> KN_WHISPER_MODEL=<Datei> cargo test real_run -- --ignored --nocapture`.
   Dabei auch ansehen: Sprachen ohne Leerzeichen (mit `--split-on-word` ist dort ein „Wort“ ein ganzes Segment).
+  Und im echten Fenster einmal „Kopieren“ an den Installationshinweisen drücken (Einstellungen, Werkzeugstatus):
+  im Browser lehnt die Zwischenablage ab, geprüft ist dort nur der Hinweis für diesen Fall.
 
 - **Claude-CLI und `@datei`** (Review 005, behoben): Bis zum 01.12.2026 konnte ein Untertitel oder Titel mit
   `@/pfad/zu/datei` die CLI eine Datei dieses Rechners öffnen und an ihren Anbieter mitschicken lassen (Anbieter

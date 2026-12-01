@@ -1,19 +1,28 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '../../core/i18n/i18n';
+import { ClipboardApi } from '../../core/os/clipboard';
 import { ToolsApi } from '../../core/tools/tools-api';
 import { ToolsReport } from '../../core/tools/tools.models';
+import { FakeClipboardApi } from '../../../testing/fake-clipboard-api';
 import { FakeToolsApi, MISSING, report, tool } from '../../../testing/fake-tools-api';
 import { ToolStatus } from './tool-status';
 
 describe('ToolStatus', () => {
   let api: FakeToolsApi;
+  let clipboard: FakeClipboardApi;
   let fixture: ComponentFixture<ToolStatus>;
   let el: HTMLElement;
 
   beforeEach(() => {
     api = new FakeToolsApi();
-    TestBed.configureTestingModule({ providers: [{ provide: ToolsApi, useValue: api }] });
+    clipboard = new FakeClipboardApi();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ToolsApi, useValue: api },
+        { provide: ClipboardApi, useValue: clipboard },
+      ],
+    });
     fixture = TestBed.createComponent(ToolStatus);
     el = fixture.nativeElement as HTMLElement;
   });
@@ -90,6 +99,41 @@ describe('ToolStatus', () => {
     expect(rows()[0]).toContain('not found');
   });
 
+  it('gives the line that installs what is missing, to copy', async () => {
+    await answer(report({ ytDlp: MISSING }));
+    const line = el.querySelector('[role=alert] app-copy-line') as HTMLElement;
+    expect(line.querySelector('code')?.textContent).toBe('brew install yt-dlp ffmpeg');
+    line.querySelector('button')?.click();
+    await fixture.whenStable();
+    expect(clipboard.written).toEqual(['brew install yt-dlp ffmpeg']);
+  });
+
+  it('says in the details how the missing speech recogniser is installed', async () => {
+    await answer(report());
+    // nothing of it in the one line
+    expect(el.querySelector('app-copy-line')).toBeNull();
+    await expand();
+    const hint = el.querySelector('.optional') as HTMLElement;
+    expect(hint.getAttribute('role')).toBeNull(); // a hint, not an alarm
+    expect(hint.textContent).toContain('only needed for videos without subtitles');
+    expect(hint.textContent).toContain('settings');
+    expect(hint.querySelector('code')?.textContent).toBe('brew install whisper-cpp');
+    hint.querySelector('button')?.click();
+    await fixture.whenStable();
+    expect(clipboard.written).toEqual(['brew install whisper-cpp']);
+  });
+
+  it('gives no install line for a speech recogniser that is there or was set by hand', async () => {
+    await answer(report({ whisper: tool({ version: '1.9.6' }) }));
+    await expand();
+    expect(el.querySelector('.optional')).toBeNull();
+    el.querySelector('button')?.click(); // "Search again"
+    // the path from the settings is wrong: the row says so, brew would not help
+    await answer(report({ whisper: { ...MISSING, configured: true } }), 1);
+    expect(rows()[3]).toContain('path from the settings');
+    expect(el.querySelector('.optional')).toBeNull();
+  });
+
   it('does not block on a missing JavaScript runtime, but says so in the row', async () => {
     await answer(report({ jsRuntime: MISSING }));
     expect(el.querySelector('[role=alert]')).toBeNull();
@@ -150,6 +194,9 @@ describe('ToolStatus', () => {
     expect(el.querySelector('h2')?.textContent).toBe('Externe Werkzeuge');
     expect(el.querySelector('[role=alert]')?.textContent).toContain(
       'Ohne diese Programme kann nichts starten: ffmpeg.',
+    );
+    expect(el.querySelector('.optional')?.textContent).toContain(
+      'nur für Videos ohne Untertitel nötig',
     );
   });
 });

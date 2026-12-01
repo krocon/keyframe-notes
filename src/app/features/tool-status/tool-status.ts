@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { errorText } from '../../core/error/app-error';
+import { INSTALL_HINTS } from '../../core/tools/install-hints';
 import {
   OPTIONAL_TOOLS,
   TOOL_KEYS,
@@ -8,6 +9,7 @@ import {
   ToolStatus as Status,
 } from '../../core/tools/tools.models';
 import { ToolsStore } from '../../core/tools/tools.store';
+import { CopyLine } from '../../shared/copy-line/copy-line';
 import { TOOL_STATUS_TEXTS } from './tool-status-texts';
 
 interface Row {
@@ -32,6 +34,7 @@ const ICONS: Readonly<Record<ToolState, string>> = {
  */
 @Component({
   selector: 'app-tool-status',
+  imports: [CopyLine],
   template: `
     @if (store.ready() && !expanded()) {
       <p class="line" [attr.aria-label]="t.heading">
@@ -98,6 +101,13 @@ const ICONS: Readonly<Record<ToolState, string>> = {
                 </ul>
               }
               <p>{{ t.install }}</p>
+              <app-copy-line [text]="hints.requiredMac" />
+            </div>
+          }
+          @if (whisperToInstall()) {
+            <div class="hint optional">
+              <p>{{ t.whisperInstall }}</p>
+              <app-copy-line [text]="hints.whisperMac" />
             </div>
           }
         } @else {
@@ -112,6 +122,7 @@ const ICONS: Readonly<Record<ToolState, string>> = {
 export class ToolStatus {
   protected readonly store = inject(ToolsStore);
   protected readonly t = TOOL_STATUS_TEXTS;
+  protected readonly hints = INSTALL_HINTS;
   /** The full list although everything is found. */
   protected readonly expanded = signal(false);
 
@@ -136,6 +147,15 @@ export class ToolStatus {
   protected readonly lineRows = computed(() =>
     this.rows().filter((r) => !OPTIONAL_TOOLS.includes(r.key) || r.status.state === 'ok'),
   );
+
+  /**
+   * The speech recogniser was searched and not found. (A path from the settings that leads
+   * nowhere is another matter – its row says so.)
+   */
+  protected readonly whisperToInstall = computed(() => {
+    const whisper = this.store.report()?.whisper;
+    return whisper?.state === 'missing' && !whisper.configured;
+  });
 
   protected readonly missingNames = computed(() =>
     this.store

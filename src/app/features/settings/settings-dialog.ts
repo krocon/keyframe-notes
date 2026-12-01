@@ -10,7 +10,9 @@ import {
   UiLanguage,
 } from '../../core/settings/settings.models';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { INSTALL_HINTS } from '../../core/tools/install-hints';
 import { ToolsStore } from '../../core/tools/tools.store';
+import { CopyLine } from '../../shared/copy-line/copy-line';
 import { Modal } from '../../shared/dialog/modal';
 import { TextView } from '../../shared/text-view/text-view';
 import { SETTINGS_TEXTS } from './settings-texts';
@@ -22,7 +24,7 @@ import { SETTINGS_TEXTS } from './settings-texts';
  */
 @Component({
   selector: 'app-settings-dialog',
-  imports: [Modal, TextView],
+  imports: [CopyLine, Modal, TextView],
   template: `
     <app-modal [heading]="t.title" (dismissed)="closed.emit()">
       @if (store.problems().includes('newer')) {
@@ -81,6 +83,9 @@ import { SETTINGS_TEXTS } from './settings-texts';
 
       <fieldset>
         <legend>{{ t.whisper }}</legend>
+        <p class="hint">{{ t.whisperHint }}</p>
+        <span>{{ t.whisperInstall }}</span>
+        <app-copy-line [text]="hints.whisperMac" />
         <label>
           <span>{{ t.whisperPath }}</span>
           <input
@@ -92,6 +97,8 @@ import { SETTINGS_TEXTS } from './settings-texts';
             (input)="tool('whisperPath', $any($event.target).value)"
           />
         </label>
+        <span>{{ t.whisperModels }}</span>
+        <app-copy-line [text]="hints.whisperModelsUrl" />
         <label for="kn-whisper-model">{{ t.whisperModel }}</label>
         <span class="picked">
           <input
@@ -113,7 +120,9 @@ import { SETTINGS_TEXTS } from './settings-texts';
             {{ t.whisperRemove }}
           </button>
         </span>
-        <p class="hint">{{ t.whisperHint }}</p>
+        <p class="hint">
+          {{ t.whisperModelHint(hints.whisperModel, hints.whisperSmallModel) }}
+        </p>
       </fieldset>
 
       <fieldset>
@@ -245,6 +254,7 @@ export class SettingsDialog {
   private readonly api = inject(SettingsApi);
   private readonly tools = inject(ToolsStore);
   protected readonly t = SETTINGS_TEXTS;
+  protected readonly hints = INSTALL_HINTS;
 
   readonly closed = output<void>();
 

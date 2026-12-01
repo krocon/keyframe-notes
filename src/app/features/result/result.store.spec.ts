@@ -163,7 +163,7 @@ describe('ResultStore', () => {
     await settle();
     expect(store.panel()).toEqual({
       kind: 'message',
-      text: 'There is nothing to make this from. The video has no subtitles in its own language. With whisper-cli and a model (settings: speech recognition) the app recognises the speech itself.',
+      text: 'There is nothing to make this from. The video has no subtitles in its own language. With whisper-cli and a model (settings: speech recognition) the app recognises the speech itself. The settings say how to get both.',
     });
     // no summary, but the request for it: that is shown, with a note
     store.selectTab('summary');

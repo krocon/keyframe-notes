@@ -66,9 +66,9 @@ export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
   },
   reasons: {
     no_subtitles:
-      'Das Video hat keine Untertitel in seiner eigenen Sprache. Mit whisper-cli und einem Modell (Einstellungen: Spracherkennung) erkennt die App den Sprechtext selbst.',
+      'Das Video hat keine Untertitel in seiner eigenen Sprache. Mit whisper-cli und einem Modell (Einstellungen: Spracherkennung) erkennt die App den Sprechtext selbst. Wie man beides bekommt, steht dort.',
     no_subtitles_local:
-      'Zu einer Videodatei dieses Rechners gibt es keine Untertitel. Mit whisper-cli und einem Modell (Einstellungen: Spracherkennung) erkennt die App den Sprechtext selbst.',
+      'Zu einer Videodatei dieses Rechners gibt es keine Untertitel. Mit whisper-cli und einem Modell (Einstellungen: Spracherkennung) erkennt die App den Sprechtext selbst. Wie man beides bekommt, steht dort.',
     no_audio: 'Das Video hat keine Tonspur.',
     no_speech: 'Die Spracherkennung hat im Video keine Sprache gehört.',
     no_transcript: 'Es gibt keinen Sprechtext.',

@@ -22,6 +22,7 @@ describe('settings', () => {
   let api: FakeSettingsApi;
   let tools: FakeToolsApi;
   let jobs: FakeJobsApi;
+  let clipboard: FakeClipboardApi;
 
   const tick = () => new Promise<void>((r) => setTimeout(r));
 
@@ -31,13 +32,14 @@ describe('settings', () => {
     api.rules = '- Immer Du';
     tools = new FakeToolsApi();
     jobs = new FakeJobsApi();
+    clipboard = new FakeClipboardApi();
     TestBed.configureTestingModule({
       providers: [
         { provide: SettingsApi, useValue: api },
         { provide: ToolsApi, useValue: tools },
         { provide: JobsApi, useValue: jobs },
         { provide: ResultsApi, useValue: new FakeResultsApi() },
-        { provide: ClipboardApi, useValue: new FakeClipboardApi() },
+        { provide: ClipboardApi, useValue: clipboard },
         // no editor in tests: the plain text area stands in
         { provide: EDITOR_LOADER, useValue: () => Promise.reject(new Error('no editor')) },
       ],
@@ -124,6 +126,24 @@ describe('settings', () => {
     expect(TestBed.inject(SettingsStore).settings().whisper.modelPath).toBe(
       '/models/ggml-base.bin',
     );
+  });
+
+  it('says how the speech recogniser and a model are got, with lines to copy', async () => {
+    const { fixture, el } = await open();
+    const lines = [...el.querySelectorAll('app-copy-line')] as HTMLElement[];
+    expect(lines.map((l) => l.querySelector('code')?.textContent)).toEqual([
+      'brew install whisper-cpp',
+      'https://huggingface.co/ggerganov/whisper.cpp/tree/main',
+    ]);
+    // an address is text to copy – the window opens nothing
+    expect(el.querySelector('a')).toBeNull();
+    expect(el.textContent).toContain('Recommended: ggml-large-v3-turbo.bin (about 1.6 GB');
+    expect(el.textContent).toContain('ggml-small.bin');
+    expect(clipboard.written).toEqual([]);
+    lines[1].querySelector('button')?.click();
+    await fixture.whenStable();
+    expect(clipboard.written).toEqual(['https://huggingface.co/ggerganov/whisper.cpp/tree/main']);
+    expect(api.saved).toHaveLength(0);
   });
 
   it('removes the model, keeps it when the dialog is cancelled, and says why a file is refused', async () => {

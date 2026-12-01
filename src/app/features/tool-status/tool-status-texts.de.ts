@@ -23,5 +23,7 @@ export const TOOL_STATUS_TEXTS_DE: Translation<ToolStatusTexts> = {
   cannotStart: (names: string) => `Ohne diese Programme kann nichts starten: ${names}.`,
   searchedIn: 'Gesucht wurde in diesen Ordnern:',
   install:
-    'Keyframe Notes lädt und aktualisiert diese Programme nie. Bitte selbst installieren (macOS: „brew install yt-dlp ffmpeg“), dann „Erneut suchen“ wählen.',
+    'Keyframe Notes lädt und aktualisiert diese Programme nie. Bitte selbst installieren, dann „Erneut suchen“ wählen. Auf macOS mit Homebrew:',
+  whisperInstall:
+    'whisper-cli (whisper.cpp) ist nur für Videos ohne Untertitel nötig. Keyframe Notes installiert auch das nicht; woher die nötige Modelldatei kommt, steht in den Einstellungen. Auf macOS mit Homebrew:',
 };

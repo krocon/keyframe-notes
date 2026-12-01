@@ -23,7 +23,11 @@ export const SETTINGS_TEXTS_DE: Translation<SettingsTexts> = {
   whisperChoose: 'Wählen…',
   whisperRemove: 'Entfernen',
   whisperHint:
-    'Nur für Videos ohne Untertitel. Keyframe Notes lädt weder das Programm noch ein Modell: whisper.cpp bitte selbst installieren (macOS: „brew install whisper-cpp“) und eine Modelldatei (ggml-*.bin) laden.',
+    'Nur für Videos ohne Untertitel. Keyframe Notes lädt weder das Programm noch ein Modell: whisper.cpp bitte selbst installieren, eine Modelldatei (ggml-*.bin) laden und hier wählen.',
+  whisperInstall: 'Installieren (macOS mit Homebrew)',
+  whisperModels: 'Hier liegen die Modelldateien',
+  whisperModelHint: (model: string, small: string) =>
+    `Empfohlen: ${model} (rund 1,6 GB, alle Sprachen). Kleiner und schneller, aber ungenauer: ${small} (rund 490 MB). Dateien mit „.en“ im Namen verstehen nur Englisch.`,
   slides: 'Slides',
   changeThreshold: 'Eine Seite wechselt ab einer Differenz von (1–60)',
   minDwellSeconds: 'Eine Seite steht mindestens (Sekunden)',

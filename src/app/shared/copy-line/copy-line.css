@@ -1,0 +1,31 @@
+:host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+
+.text {
+  min-width: 0;
+  padding: var(--spacing-1) var(--spacing-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+  /* the way out when the clipboard refuses */
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.said {
+  color: var(--color-muted);
+  font-size: var(--font-size-xs);
+
+  &:empty {
+    display: none;
+  }
+}

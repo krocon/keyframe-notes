@@ -72,7 +72,8 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   app/app.ts                 Fenster: Werkzeugstatus + Einstellungen in einer Zeile, Videoliste, Ergebnis; Dialoge
   app/core/error/            AppError { code, message, path }, toAppError, describeAppError/errorText, Texte
   app/core/about/            AboutApi (get_app_info)
-  app/core/tools/            ToolsApi (tool_status), ToolsStore (Root: Bericht, `ready`)
+  app/core/tools/            ToolsApi (tool_status), ToolsStore (Root: Bericht, `ready`), install-hints.ts
+                             (Befehle und Adressen, die das Fenster nur zeigt und kopiert)
   app/core/settings/         SettingsApi (Einstellungen, Produktionsvorgaben, Ordnerdialog, Schlüssel),
                              SettingsStore (Root; setzt auch die Sprache des Fensters), DTOs
   app/core/jobs/             JobsApi (check_rows, parse_url_lines, start_job mit Channel, cancel_job), DTOs
@@ -88,6 +89,7 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   app/features/tool-status/  Werkzeuge: eine Zeile, solange alles da ist; sonst was fehlt und wo gesucht wurde
   app/shared/text-view/      Wrapper um `<editlicious-editor>` – einzige Stelle mit CUSTOM_ELEMENTS_SCHEMA
   app/shared/dialog/         Modal auf dem nativen `<dialog>`
+  app/shared/copy-line/      CopyLine: eine Zeile (Befehl, Adresse) als Text + „Kopieren“ – die App führt sie nie aus
   assets/font-awesome-4.5.0/ Font Awesome 4.5.0
   testing/                   Fake*Api (nie im Produktivcode importieren)
   styles.css                 Design-Tokens hell/dunkel, `.btn`, `.field`

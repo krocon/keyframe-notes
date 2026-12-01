@@ -87,7 +87,9 @@ Bestandteile der App stehen in [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.t
   des eigenen Rechners genügt ffmpeg. Keyframe Notes sucht diese
   Programme nur – es lädt, installiert und aktualisiert sie nie.
 - Optional, für Videos ohne Untertitel: `whisper-cli` aus whisper.cpp (macOS: `brew install whisper-cpp`) und eine
-  Modelldatei `ggml-*.bin`, die man selbst lädt und in den Einstellungen unter „Spracherkennung“ wählt.
+  Modelldatei `ggml-*.bin`, die man selbst lädt (https://huggingface.co/ggerganov/whisper.cpp/tree/main, empfohlen
+  `ggml-large-v3-turbo.bin`, rund 1,6 GB) und in den Einstellungen unter „Spracherkennung“ wählt. Befehl und Adresse
+  stehen dort und im Werkzeugstatus auch zum Kopieren – die App führt nichts davon selbst aus.
 
 ## Befehle
 

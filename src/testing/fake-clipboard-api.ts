@@ -4,6 +4,8 @@ import { ClipboardApi } from '../app/core/os/clipboard';
 export class FakeClipboardApi extends ClipboardApi {
   text = '';
   refuse = false;
+  /** The system refuses to take a text. */
+  refuseWrite = false;
   reads = 0;
   written: string[] = [];
 
@@ -16,6 +18,9 @@ export class FakeClipboardApi extends ClipboardApi {
   }
 
   async writeText(text: string): Promise<void> {
+    if (this.refuseWrite) {
+      throw new Error('denied');
+    }
     this.written.push(text);
   }
 }

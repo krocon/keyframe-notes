@@ -22,7 +22,9 @@ const EN = {
   cannotStart: (names: string) => `Nothing can start without: ${names}.`,
   searchedIn: 'Searched in these folders:',
   install:
-    'Keyframe Notes never downloads or updates these programs. Install them yourself (macOS: "brew install yt-dlp ffmpeg"), then choose "Search again".',
+    'Keyframe Notes never downloads or updates these programs. Install them yourself, then choose "Search again". On macOS with Homebrew:',
+  whisperInstall:
+    'whisper-cli (whisper.cpp) is only needed for videos without subtitles. Keyframe Notes does not install it either; the settings say where the model file it needs comes from. On macOS with Homebrew:',
 };
 
 export type ToolStatusTexts = typeof EN;

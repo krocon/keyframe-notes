@@ -23,7 +23,11 @@ const EN = {
   whisperChoose: 'Choose…',
   whisperRemove: 'Remove',
   whisperHint:
-    'Only for videos without subtitles. Keyframe Notes loads neither the program nor a model: install whisper.cpp yourself (macOS: "brew install whisper-cpp") and download a model file (ggml-*.bin).',
+    'Only for videos without subtitles. Keyframe Notes loads neither the program nor a model: install whisper.cpp yourself, download a model file (ggml-*.bin) and choose it here.',
+  whisperInstall: 'Install (macOS with Homebrew)',
+  whisperModels: 'Where the model files are',
+  whisperModelHint: (model: string, small: string) =>
+    `Recommended: ${model} (about 1.6 GB, every language). Smaller and faster, but less exact: ${small} (about 490 MB). Files with ".en" in the name only understand English.`,
   slides: 'Slides',
   changeThreshold: 'A page changes above a difference of (1–60)',
   minDwellSeconds: 'A page stands at least (seconds)',
