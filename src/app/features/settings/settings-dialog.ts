@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  output,
+  signal,
+} from '@angular/core';
 import { AppError, errorText, toAppError } from '../../core/error/app-error';
 import { SettingsApi } from '../../core/settings/settings-api';
 import {
@@ -15,10 +23,18 @@ import { ToolsStore } from '../../core/tools/tools.store';
 import { CopyLine } from '../../shared/copy-line/copy-line';
 import { Modal } from '../../shared/dialog/modal';
 import { TextView } from '../../shared/text-view/text-view';
+import { hitCount, RowKey, searchSettings, SECTION_IDS, SectionId } from './settings-logic';
 import { SETTINGS_TEXTS } from './settings-texts';
 
 /**
- * The settings: programs, slide detection, AI provider, API key and the production rules.
+ * The settings: programs, slide detection, AI provider, API key and the production rules –
+ * one tab each (APG, vertical: the arrow keys move, the tab in use is the only tab stop) and
+ * a search over all of them. Layout and search follow the settings of Files and Folders
+ * (`src/app/features/settings/settings-dialog.ts`, same author, MIT); unlike there, the tabs
+ * stay while a search runs: it leaves the tabs with a hit and, in them, the rows it found.
+ *
+ * Every panel stays in the document and is only hidden, so what was typed in one tab is
+ * still there after a look at another.
  * Works on a copy; "Save" hands it to Rust, which pulls every value into its range. The key
  * only travels towards Rust – the dialog never gets it back, only whether one is stored.
  */
@@ -36,207 +52,323 @@ import { SETTINGS_TEXTS } from './settings-texts';
         <p class="problem" role="alert">{{ text(e) }}</p>
       }
 
-      <fieldset>
-        <legend>{{ t.general }}</legend>
-        <label>
-          <span>{{ t.uiLanguage }}</span>
-          <select
-            class="field"
-            [value]="draft().ui.language"
-            (change)="ui($any($event.target).value)"
+      <div class="settings">
+        <input
+          class="field search"
+          type="search"
+          spellcheck="false"
+          autocomplete="off"
+          [attr.aria-label]="t.search"
+          [placeholder]="t.searchPlaceholder"
+          [value]="query()"
+          (input)="search($any($event.target).value)"
+          (keydown.enter)="toFirstHit($event)"
+        />
+        <p class="sr-only" aria-live="polite">{{ liveText() }}</p>
+        <div class="sections">
+          <div
+            class="tabs"
+            role="tablist"
+            aria-orientation="vertical"
+            [attr.aria-label]="t.sections"
           >
-            @for (l of uiLanguages; track l) {
-              <option [value]="l" [selected]="draft().ui.language === l">
-                {{ t.uiLanguages[l] }}
-              </option>
+            @for (id of sectionIds; track id) {
+              <button
+                type="button"
+                role="tab"
+                class="tab"
+                [id]="'kn-set-tab-' + id"
+                [attr.aria-controls]="'kn-set-panel-' + id"
+                [attr.aria-selected]="current() === id"
+                [tabindex]="current() === id ? 0 : -1"
+                [disabled]="!reachable(id)"
+                (click)="chosen.set(id)"
+                (keydown)="onTabKey($event)"
+              >
+                <span>{{ t.tabs[id] }}</span>
+                @if (found(id); as n) {
+                  <span class="count" aria-hidden="true">{{ n }}</span>
+                }
+              </button>
             }
-          </select>
-        </label>
-        <label>
-          <span>{{ t.maxHeight }}</span>
-          <select class="field" (change)="download(+$any($event.target).value)">
-            @for (h of heights; track h) {
-              <option [value]="h" [selected]="draft().download.maxHeight === h">
-                {{ t.heightOf(h) }}
-              </option>
-            }
-          </select>
-        </label>
-      </fieldset>
+          </div>
 
-      <fieldset>
-        <legend>{{ t.tools }}</legend>
-        @for (key of toolKeys; track key) {
-          <label>
-            <span>{{ t[key] }}</span>
-            <input
-              class="field wide"
-              type="text"
-              spellcheck="false"
-              [placeholder]="t.pathPlaceholder"
-              [value]="draft().tools[key]"
-              (input)="tool(key, $any($event.target).value)"
-            />
-          </label>
-        }
-      </fieldset>
-
-      <fieldset>
-        <legend>{{ t.whisper }}</legend>
-        <p class="hint">{{ t.whisperHint }}</p>
-        <span>{{ t.whisperInstall }}</span>
-        <app-copy-line [text]="hints.whisperMac" />
-        <label>
-          <span>{{ t.whisperPath }}</span>
-          <input
-            class="field wide"
-            type="text"
-            spellcheck="false"
-            [placeholder]="t.pathPlaceholder"
-            [value]="draft().tools.whisperPath"
-            (input)="tool('whisperPath', $any($event.target).value)"
-          />
-        </label>
-        <span>{{ t.whisperModels }}</span>
-        <app-copy-line [text]="hints.whisperModelsUrl" />
-        <label for="kn-whisper-model">{{ t.whisperModel }}</label>
-        <span class="picked">
-          <input
-            id="kn-whisper-model"
-            class="field wide"
-            type="text"
-            readonly
-            [value]="store.settings().whisper.modelPath"
-            [title]="store.settings().whisper.modelPath"
-            [placeholder]="t.whisperNoModel"
-          />
-          <button type="button" class="btn" (click)="pickModel()">{{ t.whisperChoose }}</button>
-          <button
-            type="button"
-            class="btn"
-            [disabled]="store.settings().whisper.modelPath === ''"
-            (click)="clearModel()"
-          >
-            {{ t.whisperRemove }}
-          </button>
-        </span>
-        <p class="hint">
-          {{ t.whisperModelHint(hints.whisperModel, hints.whisperSmallModel) }}
-        </p>
-      </fieldset>
-
-      <fieldset>
-        <legend>{{ t.slides }}</legend>
-        @for (f of slideNumbers; track f.key) {
-          <label>
-            <span>{{ t[f.label] }}</span>
-            <input
-              class="field number"
-              type="number"
-              [min]="f.min"
-              [max]="f.max"
-              [step]="f.step"
-              [value]="draft().slides[f.key]"
-              (input)="slide(f.key, +$any($event.target).value)"
-            />
-          </label>
-        }
-        <label class="check">
-          <input
-            type="checkbox"
-            [checked]="draft().slides.mergeGrowing"
-            (change)="slide('mergeGrowing', $any($event.target).checked)"
-          />
-          <span>{{ t.mergeGrowing }}</span>
-        </label>
-      </fieldset>
-
-      <fieldset>
-        <legend>{{ t.ai }}</legend>
-        <label>
-          <span>{{ t.provider }}</span>
-          <select class="field" (change)="ai('provider', $any($event.target).value)">
-            @for (p of providers; track p) {
-              <option [value]="p" [selected]="draft().ai.provider === p">
-                {{ t.providers[p] }}
-              </option>
-            }
-          </select>
-        </label>
-        <label>
-          <span>{{ t.model }}</span>
-          <input
-            class="field"
-            type="text"
-            list="kn-models"
-            spellcheck="false"
-            [value]="draft().ai.model"
-            (input)="ai('model', $any($event.target).value)"
-          />
-          <datalist id="kn-models">
-            @for (m of models; track m) {
-              <option [value]="m"></option>
-            }
-          </datalist>
-        </label>
-        <label>
-          <span>{{ t.aiLanguage }}</span>
-          <select class="field" (change)="ai('language', $any($event.target).value)">
-            @for (l of aiLanguages; track l) {
-              <option [value]="l" [selected]="draft().ai.language === l">
-                {{ t.aiLanguages[l] }}
-              </option>
-            }
-          </select>
-        </label>
-        <label class="check">
-          <input
-            type="checkbox"
-            [checked]="draft().ai.images"
-            (change)="ai('images', $any($event.target).checked)"
-          />
-          <span>{{ t.images }}</span>
-        </label>
-        <label class="check">
-          <input
-            type="checkbox"
-            [checked]="draft().ai.fallbacks"
-            (change)="ai('fallbacks', $any($event.target).checked)"
-          />
-          <span>{{ t.fallbacks }}</span>
-        </label>
-        <label>
-          <span>{{ t.key }}</span>
-          <input
-            class="field wide"
-            type="password"
-            autocomplete="off"
-            [placeholder]="t.keyPlaceholder"
-            [value]="newKey()"
-            (input)="newKey.set($any($event.target).value)"
-          />
-        </label>
-        <p class="hint">
-          {{ hasKey() ? t.keyStored : t.keyMissing }}
-          @if (hasKey()) {
-            <button type="button" class="btn" (click)="deleteKey()">{{ t.keyDelete }}</button>
+          @if (nothingFound()) {
+            <p class="empty">{{ t.noResults }}</p>
           }
-        </p>
-      </fieldset>
 
-      <fieldset class="rules">
-        <legend>{{ t.rules }}</legend>
-        <p class="hint">{{ t.rulesHint }}</p>
-        @if (rulesLoaded()) {
-          <app-text-view
-            class="rules-editor"
-            [value]="rulesAtOpen()"
-            [readonly]="false"
-            [label]="t.rules"
-            (valueChange)="rules.set($event)"
-          />
-        }
-      </fieldset>
+          <div
+            class="panel"
+            role="tabpanel"
+            id="kn-set-panel-general"
+            aria-labelledby="kn-set-tab-general"
+            [hidden]="!open('general')"
+          >
+            <div class="row" [hidden]="!show('uiLanguage')">
+              <label>
+                <span>{{ t.uiLanguage }}</span>
+                <select
+                  class="field"
+                  [value]="draft().ui.language"
+                  (change)="ui($any($event.target).value)"
+                >
+                  @for (l of uiLanguages; track l) {
+                    <option [value]="l" [selected]="draft().ui.language === l">
+                      {{ t.uiLanguages[l] }}
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
+            <div class="row" [hidden]="!show('maxHeight')">
+              <label>
+                <span>{{ t.maxHeight }}</span>
+                <select class="field" (change)="download(+$any($event.target).value)">
+                  @for (h of heights; track h) {
+                    <option [value]="h" [selected]="draft().download.maxHeight === h">
+                      {{ t.heightOf(h) }}
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div
+            class="panel"
+            role="tabpanel"
+            id="kn-set-panel-tools"
+            aria-labelledby="kn-set-tab-tools"
+            [hidden]="!open('tools')"
+          >
+            <div class="row" [hidden]="!show('toolsHint')">
+              <p class="hint">{{ t.toolsHint }}</p>
+            </div>
+            @for (key of toolKeys; track key) {
+              <div class="row" [hidden]="!show(key)">
+                <label>
+                  <span>{{ t[key] }}</span>
+                  <input
+                    class="field wide"
+                    type="text"
+                    spellcheck="false"
+                    [placeholder]="t.pathPlaceholder"
+                    [value]="draft().tools[key]"
+                    (input)="tool(key, $any($event.target).value)"
+                  />
+                </label>
+              </div>
+            }
+          </div>
+
+          <div
+            class="panel"
+            role="tabpanel"
+            id="kn-set-panel-whisper"
+            aria-labelledby="kn-set-tab-whisper"
+            [hidden]="!open('whisper')"
+          >
+            <div class="row" [hidden]="!show('whisperHint')">
+              <p class="hint">{{ t.whisperHint }}</p>
+            </div>
+            <div class="row" [hidden]="!show('whisperInstall')">
+              <span>{{ t.whisperInstall }}</span>
+              <app-copy-line [text]="hints.whisperMac" />
+            </div>
+            <div class="row" [hidden]="!show('whisperPath')">
+              <label>
+                <span>{{ t.whisperPath }}</span>
+                <input
+                  class="field wide"
+                  type="text"
+                  spellcheck="false"
+                  [placeholder]="t.pathPlaceholder"
+                  [value]="draft().tools.whisperPath"
+                  (input)="tool('whisperPath', $any($event.target).value)"
+                />
+              </label>
+            </div>
+            <div class="row" [hidden]="!show('whisperModels')">
+              <span>{{ t.whisperModels }}</span>
+              <app-copy-line [text]="hints.whisperModelsUrl" />
+            </div>
+            <div class="row" [hidden]="!show('whisperModel')">
+              <label for="kn-whisper-model">{{ t.whisperModel }}</label>
+              <span class="picked">
+                <input
+                  id="kn-whisper-model"
+                  class="field wide"
+                  type="text"
+                  readonly
+                  [value]="store.settings().whisper.modelPath"
+                  [title]="store.settings().whisper.modelPath"
+                  [placeholder]="t.whisperNoModel"
+                />
+                <button type="button" class="btn" (click)="pickModel()">
+                  {{ t.whisperChoose }}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  [disabled]="store.settings().whisper.modelPath === ''"
+                  (click)="clearModel()"
+                >
+                  {{ t.whisperRemove }}
+                </button>
+              </span>
+              <p class="hint">
+                {{ t.whisperModelHint(hints.whisperModel, hints.whisperSmallModel) }}
+              </p>
+            </div>
+          </div>
+
+          <div
+            class="panel"
+            role="tabpanel"
+            id="kn-set-panel-slides"
+            aria-labelledby="kn-set-tab-slides"
+            [hidden]="!open('slides')"
+          >
+            @for (f of slideNumbers; track f.key) {
+              <div class="row" [hidden]="!show(f.label)">
+                <label>
+                  <span>{{ t[f.label] }}</span>
+                  <input
+                    class="field number"
+                    type="number"
+                    [min]="f.min"
+                    [max]="f.max"
+                    [step]="f.step"
+                    [value]="draft().slides[f.key]"
+                    (input)="slide(f.key, +$any($event.target).value)"
+                  />
+                </label>
+              </div>
+            }
+            <div class="row" [hidden]="!show('mergeGrowing')">
+              <label class="check">
+                <input
+                  type="checkbox"
+                  [checked]="draft().slides.mergeGrowing"
+                  (change)="slide('mergeGrowing', $any($event.target).checked)"
+                />
+                <span>{{ t.mergeGrowing }}</span>
+              </label>
+            </div>
+          </div>
+
+          <div
+            class="panel"
+            role="tabpanel"
+            id="kn-set-panel-ai"
+            aria-labelledby="kn-set-tab-ai"
+            [hidden]="!open('ai')"
+          >
+            <div class="row" [hidden]="!show('provider')">
+              <label>
+                <span>{{ t.provider }}</span>
+                <select class="field" (change)="ai('provider', $any($event.target).value)">
+                  @for (p of providers; track p) {
+                    <option [value]="p" [selected]="draft().ai.provider === p">
+                      {{ t.providers[p] }}
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
+            <div class="row" [hidden]="!show('model')">
+              <label>
+                <span>{{ t.model }}</span>
+                <input
+                  class="field"
+                  type="text"
+                  list="kn-models"
+                  spellcheck="false"
+                  [value]="draft().ai.model"
+                  (input)="ai('model', $any($event.target).value)"
+                />
+                <datalist id="kn-models">
+                  @for (m of models; track m) {
+                    <option [value]="m"></option>
+                  }
+                </datalist>
+              </label>
+            </div>
+            <div class="row" [hidden]="!show('aiLanguage')">
+              <label>
+                <span>{{ t.aiLanguage }}</span>
+                <select class="field" (change)="ai('language', $any($event.target).value)">
+                  @for (l of aiLanguages; track l) {
+                    <option [value]="l" [selected]="draft().ai.language === l">
+                      {{ t.aiLanguages[l] }}
+                    </option>
+                  }
+                </select>
+              </label>
+            </div>
+            <div class="row" [hidden]="!show('images')">
+              <label class="check">
+                <input
+                  type="checkbox"
+                  [checked]="draft().ai.images"
+                  (change)="ai('images', $any($event.target).checked)"
+                />
+                <span>{{ t.images }}</span>
+              </label>
+            </div>
+            <div class="row" [hidden]="!show('fallbacks')">
+              <label class="check">
+                <input
+                  type="checkbox"
+                  [checked]="draft().ai.fallbacks"
+                  (change)="ai('fallbacks', $any($event.target).checked)"
+                />
+                <span>{{ t.fallbacks }}</span>
+              </label>
+            </div>
+            <div class="row" [hidden]="!show('key')">
+              <label>
+                <span>{{ t.key }}</span>
+                <input
+                  class="field wide"
+                  type="password"
+                  autocomplete="off"
+                  [placeholder]="t.keyPlaceholder"
+                  [value]="newKey()"
+                  (input)="newKey.set($any($event.target).value)"
+                />
+              </label>
+              <p class="hint">
+                {{ hasKey() ? t.keyStored : t.keyMissing }}
+                @if (hasKey()) {
+                  <button type="button" class="btn" (click)="deleteKey()">
+                    {{ t.keyDelete }}
+                  </button>
+                }
+              </p>
+            </div>
+          </div>
+
+          <div
+            class="panel rules"
+            role="tabpanel"
+            id="kn-set-panel-rules"
+            aria-labelledby="kn-set-tab-rules"
+            [hidden]="!open('rules')"
+          >
+            <p class="hint">{{ t.rulesHint }}</p>
+            @if (rulesLoaded()) {
+              <app-text-view
+                class="rules-editor"
+                [value]="rulesAtOpen()"
+                [readonly]="false"
+                [label]="t.rules"
+                (valueChange)="rules.set($event)"
+              />
+            }
+          </div>
+        </div>
+      </div>
 
       <ng-container actions>
         <button type="button" class="btn" (click)="closed.emit()">{{ t.cancel }}</button>
@@ -255,6 +387,7 @@ export class SettingsDialog {
   private readonly tools = inject(ToolsStore);
   protected readonly t = SETTINGS_TEXTS;
   protected readonly hints = INSTALL_HINTS;
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
 
   readonly closed = output<void>();
 
@@ -283,6 +416,31 @@ export class SettingsDialog {
 
   protected readonly text = errorText;
 
+  protected readonly sectionIds = SECTION_IDS;
+  /** The tab the user chose; a search may show another one, see `current`. */
+  protected readonly chosen = signal<SectionId>('general');
+  protected readonly query = signal('');
+  protected readonly searching = computed(() => this.query().trim() !== '');
+  private readonly hits = computed(() => searchSettings(this.query()));
+  protected readonly nothingFound = computed(() => this.searching() && this.hits().length === 0);
+  /** The tab that is shown: the chosen one, or the first with a hit if the chosen has none. */
+  protected readonly current = computed<SectionId>(() => {
+    const hits = this.hits();
+    const chosen = this.chosen();
+    return hits.length === 0 || hits.some((h) => h.id === chosen) ? chosen : hits[0].id;
+  });
+  /** The rows a search leaves; `null` without a search – then every row is shown. */
+  private readonly rows = computed<ReadonlySet<RowKey> | null>(() =>
+    this.searching() ? new Set(this.hits().flatMap((h) => h.rows)) : null,
+  );
+  protected readonly liveText = computed(() =>
+    !this.searching()
+      ? ''
+      : this.nothingFound()
+        ? this.t.noResults
+        : this.t.results(hitCount(this.hits())),
+  );
+
   constructor() {
     this.api
       .loadRules()
@@ -296,6 +454,59 @@ export class SettingsDialog {
       .hasKey()
       .then((has) => this.hasKey.set(has))
       .catch(() => this.hasKey.set(false));
+  }
+
+  /** A search leads to the first tab with a hit – and leaves the user there when it ends. */
+  protected search(query: string): void {
+    this.query.set(query);
+    this.chosen.set(this.current());
+  }
+
+  protected show(row: RowKey): boolean {
+    return this.rows()?.has(row) ?? true;
+  }
+
+  /** Hits in this tab while a search runs, else 0. */
+  protected found(id: SectionId): number {
+    return this.hits().find((h) => h.id === id)?.rows.length ?? 0;
+  }
+
+  protected reachable(id: SectionId): boolean {
+    return !this.searching() || this.found(id) > 0;
+  }
+
+  protected open(id: SectionId): boolean {
+    return this.current() === id && !this.nothingFound();
+  }
+
+  /** APG tabs (vertical): ↑/↓ move and select, Home/End the first/last – past tabs without a hit. */
+  protected onTabKey(evt: KeyboardEvent): void {
+    const ids = this.sectionIds.filter((id) => this.reachable(id));
+    const step = evt.key === 'ArrowDown' ? 1 : evt.key === 'ArrowUp' ? -1 : 0;
+    const to =
+      evt.key === 'Home'
+        ? ids[0]
+        : evt.key === 'End'
+          ? ids[ids.length - 1]
+          : step !== 0
+            ? ids[(ids.indexOf(this.current()) + step + ids.length) % ids.length]
+            : undefined;
+    if (!to) {
+      return;
+    }
+    evt.preventDefault();
+    this.chosen.set(to);
+    this.host.nativeElement.querySelector<HTMLElement>(`#kn-set-tab-${to}`)?.focus();
+  }
+
+  /** Enter in the search field: on to the first control the search found. */
+  protected toFirstHit(evt: Event): void {
+    evt.preventDefault();
+    this.host.nativeElement
+      .querySelector<HTMLElement>(
+        '.panel:not([hidden]) .row:not([hidden]) :is(input, select, textarea, button)',
+      )
+      ?.focus();
   }
 
   protected ui(language: UiLanguage): void {

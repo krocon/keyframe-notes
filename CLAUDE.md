@@ -13,6 +13,10 @@
 
 ## 1. Stand
 
+- **Einstellungen mit Reitern und Suche** (02.12.2026, ohne eigenen Prompt, Vorbild Files and Folders): der Dialog
+  scrollt nicht mehr; sechs Reiter (Allgemein, Programme, Spracherkennung, Slides, KI, Produktionsvorgaben) und
+  ein Suchfeld, das Reiter ohne Treffer sperrt und im Reiter nur die gefundenen Zeilen lässt. Angesehen im Browser
+  (1000 × 780, hell und dunkel, nachgestelltes Backend), nicht im echten Fenster.
 - **Cookies aus dem Browser** (02.12.2026, ohne eigenen Prompt, Vorbild Files and Folders): Auswahl „Cookies aus
   Browser“ im Hauptfenster, Fehlercode `sign_in_required`, die Zeile von yt-dlp als Tooltip am Status. Anlass:
   YouTubes Bot-Check. Im Terminal läuft yt-dlp mit Chromes Cookies; die App als Paket braucht dafür unter macOS
@@ -99,7 +103,9 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   app/features/result/       ResultStore (Root: Ordner der gewählten Zeile, Text je Reiter), ResultView (Reiter),
                              SlideTable (GuiExpert Table), SlideGrid (Cover Grid: durchsehen, aussortieren),
                              SlidePictures (die `<img>` der letzten Zeilen und Kacheln, für Repaints)
-  app/features/settings/     SettingsDialog, ConsentDialog, Texte
+  app/features/settings/     SettingsDialog (ein Reiter je Bereich, Suche über alle; jeder Reiter bleibt im Dokument
+                             und wird nur versteckt), settings-logic.ts (rein: Bereiche, Zeilen, Suche),
+                             ConsentDialog, Texte
   app/features/tool-status/  Werkzeuge: eine Zeile, solange alles da ist; sonst was fehlt und wo gesucht wurde
   app/shared/text-view/      Wrapper um `<editlicious-editor>` – einzige Stelle mit CUSTOM_ELEMENTS_SCHEMA
   app/shared/dialog/         Modal auf dem nativen `<dialog>`

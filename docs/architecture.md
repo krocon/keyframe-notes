@@ -82,6 +82,7 @@ Kopiert und angepasst, nicht als Abhängigkeit eingebunden. Quelle:
 | `src-tauri/src/ai/anthropic.rs` (TLS-Konfiguration, begrenztes Lesen der Antwort) | `update_check.rs` | POST statt GET, keine Weiterleitungen, Wiederholung bei 429/5xx |
 | `src-tauri/src/result.rs` (Bilder über Tokens) | `preview/` (Schema `fnfpreview`) | Schema `knslide`, Tokens je geladenem Ordner |
 | `src-tauri/src/text.rs` (`new_marker`, Bereinigen) | `shell/env.rs::new_marker`, `url_download/progress.rs::clean_text` | Marke mit 32 Hex-Zeichen |
+| `src/app/features/settings/settings-logic.ts` (`fold`, `matches`, Treffer je Bereich) und der Aufbau des Einstellungsdialogs (Suchfeld oben, Reiter senkrecht nach APG) | `src/app/features/settings/settings-logic.ts`, `settings-dialog.ts` | ein Bereich ist eine Liste von Zeilen des Dialogs statt von Schlüsseln eines Schemas; die Reiter bleiben während der Suche stehen (Reiter ohne Treffer sind gesperrt, im Reiter stehen nur die gefundenen Zeilen) statt einer Trefferliste; „Speichern“/„Abbrechen“ für den ganzen Dialog statt „gilt sofort“ |
 
 Weitere Bausteine, die der Durchstich übernehmen wird (URL-Prüfung, Argument-Arrays, Fortschrittszeilen hinter
 einer Zufallsmarke, Job mit Abbruch, pHash, atomares Schreiben, Einstellungen, Schlüsselbund, `reqwest` mit eigener

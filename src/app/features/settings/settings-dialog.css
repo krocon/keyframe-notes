@@ -1,17 +1,112 @@
-fieldset {
-  display: grid;
-  grid-template-columns: minmax(12rem, 22rem) 1fr;
-  gap: var(--spacing-2) var(--spacing-3);
-  align-items: center;
-  margin: 0;
-  padding: var(--spacing-2) var(--spacing-3) var(--spacing-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+/* Tabs on the left, the panel of one tab on the right, the search above both. The height is
+   fixed, so the dialog does not jump from tab to tab – and every tab fits into it. */
+.settings {
+  display: flex;
+  flex: 0 1 27rem;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  min-height: 0;
 }
 
-legend {
+.search {
+  flex: none;
+  width: 100%;
+}
+
+.sections {
+  display: flex;
+  flex: 1;
+  gap: var(--spacing-4);
+  min-height: 0;
+}
+
+.tabs {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 11rem;
+  padding-right: var(--spacing-3);
+  border-right: 1px solid var(--color-border);
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  min-height: var(--control-height);
+  padding: 0 var(--spacing-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--color-row-hover);
+  }
+
+  &[aria-selected='true'] {
+    background: var(--color-row-selected);
+    font-weight: 600;
+  }
+
+  &:disabled {
+    color: var(--color-muted);
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 1px;
+  }
+}
+
+.count {
+  min-width: 1.5em;
   padding: 0 var(--spacing-1);
+  border-radius: 1em;
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  font-size: var(--font-size-xs);
   font-weight: 600;
+  text-align: center;
+}
+
+.empty {
+  flex: 1;
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.panel {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(9rem, 15rem) 1fr;
+  gap: var(--spacing-2) var(--spacing-3);
+  align-content: start;
+  align-items: center;
+  min-width: 0;
+  /* only a window much smaller than usual gets here */
+  overflow: auto;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* a row is a label and its control (and maybe a line of help) in the grid of the panel */
+.row {
+  display: contents;
+
+  &[hidden] {
+    display: none;
+  }
 }
 
 label {
@@ -50,7 +145,7 @@ label {
 select.field,
 input.field:not(.wide, .number) {
   justify-self: start;
-  min-width: 16rem;
+  min-width: 14rem;
 }
 
 .hint {
@@ -73,11 +168,11 @@ input.field:not(.wide, .number) {
 .rules {
   display: flex;
   flex-direction: column;
-  /* the grid above centres its cells – here the editor takes the whole width */
+  /* the grid above centres its cells – here the editor takes the whole width and height */
   align-items: stretch;
 }
 
 .rules-editor {
-  flex: none;
-  height: 14rem;
+  flex: 1;
+  min-height: 8rem;
 }

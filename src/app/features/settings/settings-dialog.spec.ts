@@ -102,6 +102,156 @@ describe('settings', () => {
     expect(closed()).toBe(1);
   });
 
+  const tab = (el: HTMLElement, id: string) =>
+    el.querySelector(`#kn-set-tab-${id}`) as HTMLButtonElement;
+  const panel = (el: HTMLElement, id: string) =>
+    el.querySelector(`#kn-set-panel-${id}`) as HTMLElement;
+  const openPanels = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLElement>('[role=tabpanel]')].filter((p) => !p.hidden);
+  const shownRows = (p: HTMLElement) =>
+    [...p.querySelectorAll<HTMLElement>('.row')].filter((r) => !r.hidden);
+  const search = (el: HTMLElement) => el.querySelector('input[type=search]') as HTMLInputElement;
+
+  it('shows one tab at a time; the arrow keys move and only the tab in use is a tab stop', async () => {
+    const { fixture, el } = await open();
+    const tabs = [...el.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual([
+      'General',
+      'Programs',
+      'Speech recognition',
+      'Slides',
+      'AI',
+      'Production rules',
+    ]);
+    expect(el.querySelector('[role=tablist]')?.getAttribute('aria-orientation')).toBe('vertical');
+    expect(openPanels(el).map((p) => p.id)).toEqual(['kn-set-panel-general']);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+    expect(tab(el, 'general').getAttribute('aria-selected')).toBe('true');
+    expect(tab(el, 'general').getAttribute('aria-controls')).toBe('kn-set-panel-general');
+    expect(panel(el, 'general').getAttribute('aria-labelledby')).toBe('kn-set-tab-general');
+
+    tab(el, 'ai').click();
+    await fixture.whenStable();
+    expect(openPanels(el).map((p) => p.id)).toEqual(['kn-set-panel-ai']);
+    expect(tabs.map((t) => t.tabIndex)).toEqual(
+      [0, 0, 0, 0, 0, 0].map((_, i) => (i === 4 ? 0 : -1)),
+    );
+
+    const key = (id: string, k: string) =>
+      tab(el, id).dispatchEvent(new KeyboardEvent('keydown', { key: k, cancelable: true }));
+    key('ai', 'ArrowDown');
+    await fixture.whenStable();
+    expect(openPanels(el).map((p) => p.id)).toEqual(['kn-set-panel-rules']);
+    expect(document.activeElement?.id ?? '').toMatch(/^(kn-set-tab-rules)?$/);
+    key('rules', 'ArrowDown'); // wraps
+    await fixture.whenStable();
+    expect(tab(el, 'general').getAttribute('aria-selected')).toBe('true');
+    key('general', 'ArrowUp');
+    await fixture.whenStable();
+    expect(tab(el, 'rules').getAttribute('aria-selected')).toBe('true');
+    key('rules', 'Home');
+    await fixture.whenStable();
+    expect(tab(el, 'general').getAttribute('aria-selected')).toBe('true');
+    key('general', 'End');
+    await fixture.whenStable();
+    expect(tab(el, 'rules').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps what was typed in one tab while another is looked at, and saves all of it', async () => {
+    const { fixture, el, closed } = await open();
+    tab(el, 'tools').click();
+    await fixture.whenStable();
+    type(panel(el, 'tools').querySelector('input') as HTMLInputElement, '/opt/yt-dlp');
+    tab(el, 'slides').click();
+    await fixture.whenStable();
+    type(panel(el, 'slides').querySelector('input') as HTMLInputElement, '9');
+    tab(el, 'rules').click();
+    await fixture.whenStable();
+    type(el.querySelector('textarea') as HTMLTextAreaElement, '- Neu');
+    tab(el, 'tools').click();
+    await fixture.whenStable();
+    expect((panel(el, 'tools').querySelector('input') as HTMLInputElement).value).toBe(
+      '/opt/yt-dlp',
+    );
+    tab(el, 'general').click();
+    await fixture.whenStable();
+    button(el, 'Save').click();
+    await tick();
+    await fixture.whenStable();
+    expect(api.saved[0].tools.ytDlpPath).toBe('/opt/yt-dlp');
+    expect(api.saved[0].slides.changeThreshold).toBe(9);
+    expect(api.rules).toBe('- Neu');
+    expect(closed()).toBe(1);
+  });
+
+  it('finds a setting in another tab: shows that tab and only the rows that match', async () => {
+    const { fixture, el } = await open();
+    type(search(el), 'api key');
+    await fixture.whenStable();
+    expect(openPanels(el).map((p) => p.id)).toEqual(['kn-set-panel-ai']);
+    expect(shownRows(panel(el, 'ai'))).toHaveLength(1);
+    expect(shownRows(panel(el, 'ai'))[0].querySelector('input[type=password]')).not.toBeNull();
+    expect(tab(el, 'ai').getAttribute('aria-selected')).toBe('true');
+    expect(tab(el, 'ai').querySelector('.count')?.textContent).toBe('1');
+    expect(tab(el, 'general').disabled).toBe(true);
+    expect(el.querySelector('[aria-live]')?.textContent).toBe('1 setting found');
+    // Enter goes on to the control
+    search(el).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect((document.activeElement as HTMLElement | null)?.getAttribute('type') ?? 'password').toBe(
+      'password',
+    );
+    // what is typed into a found field is saved like anything else
+    type(el.querySelector('input[type=password]') as HTMLInputElement, 'sk-x');
+    type(search(el), '');
+    await fixture.whenStable();
+    // the tab stays where the search led, with all of its rows; every tab can be used again
+    expect(openPanels(el).map((p) => p.id)).toEqual(['kn-set-panel-ai']);
+    expect(shownRows(panel(el, 'ai'))).toHaveLength(6);
+    expect(tab(el, 'general').disabled).toBe(false);
+    expect(el.querySelector('.count')).toBeNull();
+    button(el, 'Save').click();
+    await tick();
+    await fixture.whenStable();
+    expect(api.key).toBe('sk-x');
+  });
+
+  it('searches several tabs at once and moves only through those with a hit', async () => {
+    const { fixture, el } = await open();
+    tab(el, 'slides').click();
+    await fixture.whenStable();
+    type(search(el), 'LANGUAGE');
+    await fixture.whenStable();
+    // the chosen tab has no hit: the first one with a hit is shown
+    expect(openPanels(el).map((p) => p.id)).toEqual(['kn-set-panel-general']);
+    expect(shownRows(panel(el, 'general'))).toHaveLength(1);
+    const reachable = [...el.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+      .filter((t) => !t.disabled)
+      .map((t) => t.id);
+    expect(reachable).toEqual(['kn-set-tab-general', 'kn-set-tab-whisper', 'kn-set-tab-ai']);
+    tab(el, 'general').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true }),
+    );
+    await fixture.whenStable();
+    expect(openPanels(el).map((p) => p.id)).toEqual(['kn-set-panel-whisper']);
+    expect(el.querySelector('[aria-live]')?.textContent).toBe('3 settings found');
+  });
+
+  it('says so when nothing matches', async () => {
+    const { fixture, el } = await open();
+    type(search(el), 'xyzzy');
+    await fixture.whenStable();
+    expect(openPanels(el)).toHaveLength(0);
+    expect(el.querySelector('.empty')?.textContent).toBe('No setting matches.');
+    expect(el.querySelector('[aria-live]')?.textContent).toBe('No setting matches.');
+    expect([...el.querySelectorAll<HTMLButtonElement>('[role=tab]')].every((t) => t.disabled)).toBe(
+      true,
+    );
+    type(search(el), '');
+    await fixture.whenStable();
+    expect(openPanels(el).map((p) => p.id)).toEqual(['kn-set-panel-general']);
+    expect(el.querySelector('.empty')).toBeNull();
+  });
+
   it('sets the model of the speech recogniser only through the dialog of the system', async () => {
     const { fixture, el } = await open();
     const model = () => el.querySelector('#kn-whisper-model') as HTMLInputElement;
