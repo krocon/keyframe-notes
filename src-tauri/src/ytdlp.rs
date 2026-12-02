@@ -11,11 +11,52 @@
 use crate::text::clean_line;
 use crate::transcript::SourceKind;
 use crate::transcript::track::{self, Track};
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub const MAX_LINE: usize = 16 * 1024;
 pub const MAX_TITLE: usize = 300;
 pub const MAX_ERROR: usize = 300;
+
+/// Browsers yt-dlp can read cookies from (`--cookies-from-browser`) – the name only, no
+/// profile, no keyring, no container. Taken over from Files and Folders
+/// (`src-tauri/src/url_download/mod.rs`, same author, MIT). Keep in sync with
+/// `COOKIE_BROWSERS` in `src/app/core/jobs/jobs.models.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Browser {
+    Brave,
+    Chrome,
+    Chromium,
+    Edge,
+    Firefox,
+    Opera,
+    Safari,
+    Vivaldi,
+}
+
+impl Browser {
+    pub fn arg(self) -> &'static str {
+        match self {
+            Browser::Brave => "brave",
+            Browser::Chrome => "chrome",
+            Browser::Chromium => "chromium",
+            Browser::Edge => "edge",
+            Browser::Firefox => "firefox",
+            Browser::Opera => "opera",
+            Browser::Safari => "safari",
+            Browser::Vivaldi => "vivaldi",
+        }
+    }
+}
+
+/// Whether yt-dlp's error line asks for a sign-in: every such error names yt-dlp's own
+/// cookie options ("Use --cookies-from-browser or --cookies for the authentication"),
+/// YouTube's bot check among them. Only the error code depends on it – the line stays
+/// foreign text. Taken over from Files and Folders (`url_download/progress.rs`).
+pub fn asks_for_sign_in(error: &str) -> bool {
+    error.contains("--cookies-from-browser") || error.contains("Sign in to confirm")
+}
 
 /// The programs a run uses – found by Rust, never named by the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +68,9 @@ pub struct Programs {
     pub ffprobe: Option<PathBuf>,
     /// `deno` | `node` and its path.
     pub js_runtime: Option<(String, PathBuf)>,
+    /// The one thing here that is the user's choice for this job – one of eight names,
+    /// never a path. `None`: yt-dlp reads no cookies.
+    pub cookies_browser: Option<Browser>,
 }
 
 fn common(p: &Programs) -> Vec<String> {
@@ -51,6 +95,9 @@ fn common(p: &Programs) -> Vec<String> {
         a.push(format!("--js-runtimes={name}:{}", path.display()));
     }
     a.push(format!("--ffmpeg-location={}", p.ffmpeg.display()));
+    if let Some(b) = p.cookies_browser {
+        a.push(format!("--cookies-from-browser={}", b.arg()));
+    }
     a
 }
 
@@ -263,7 +310,68 @@ mod tests {
             ffmpeg: "/opt/homebrew/bin/ffmpeg".into(),
             ffprobe: None,
             js_runtime: Some(("deno".into(), "/opt/homebrew/bin/deno".into())),
+            cookies_browser: None,
         }
+    }
+
+    #[test]
+    fn cookies_are_read_only_from_a_browser_the_user_named() {
+        let cookie = |a: &[String]| -> Vec<String> {
+            a.iter()
+                .filter(|x| x.contains("cookies"))
+                .cloned()
+                .collect()
+        };
+        // not asked for: no cookie option at all
+        let p = programs();
+        assert!(cookie(&probe_args(&p, M, URL)).is_empty());
+        assert!(cookie(&download_args(&p, M, 720, URL)).is_empty());
+        // asked for: every call to the network carries it, as one `--opt=value` before `--`
+        let p = Programs {
+            cookies_browser: Some(Browser::Chrome),
+            ..programs()
+        };
+        let track = Track {
+            name: "en".into(),
+            kind: SourceKind::YoutubeAuto,
+        };
+        for a in [
+            probe_args(&p, M, URL),
+            download_args(&p, M, 720, URL),
+            subtitle_args(&p, &track, URL).unwrap(),
+        ] {
+            well_formed(&a);
+            assert_eq!(cookie(&a), ["--cookies-from-browser=chrome"]);
+        }
+        // the window names a browser, nothing more: no profile, no keyring, no file
+        assert_eq!(
+            serde_json::from_str::<Browser>(r#""firefox""#).unwrap(),
+            Browser::Firefox
+        );
+        for bad in [
+            r#""chrome:Profile 1""#,
+            r#""Chrome""#,
+            r#""/tmp/cookies.txt""#,
+            r#""""#,
+        ] {
+            assert!(serde_json::from_str::<Browser>(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_line_that_asks_for_a_sign_in_is_recognised() {
+        assert!(asks_for_sign_in(
+            "ERROR: [youtube] mUdAoSwJ8Uw: Sign in to confirm you’re not a bot. This helps protect \
+             our community. Use --cookies-from-browser or --cookies for the authentication."
+        ));
+        assert!(asks_for_sign_in(
+            "ERROR: [vimeo] 1: This video is only available for registered users. Use \
+             --cookies-from-browser or --cookies for the authentication."
+        ));
+        assert!(!asks_for_sign_in(
+            "ERROR: [youtube] abc123: Video unavailable"
+        ));
+        assert!(!asks_for_sign_in(""));
     }
 
     /// The rules every array obeys.

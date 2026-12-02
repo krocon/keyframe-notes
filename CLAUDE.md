@@ -13,6 +13,9 @@
 
 ## 1. Stand
 
+- **Cookies aus dem Browser** (02.12.2026, ohne eigenen Prompt, Vorbild Files and Folders): Auswahl „Cookies aus
+  Browser“ im Hauptfenster, Fehlercode `sign_in_required`, die Zeile von yt-dlp als Tooltip am Status. Anlass:
+  YouTubes Bot-Check. Mit echten Cookies ist es noch nicht gelaufen (`TODO.md` §1).
 - **Prompt 007 (Links aus dem Browser ziehen) ist umgesetzt** (`prompts/done/007-links-ziehen*.md`): Ein Link, der
   aufs Fenster gezogen wird, wird eine Zeile; der Targetname ist aus dem Titel geraten, den der Drag mitbringt –
   ohne Netz. Dafür ist `dragDropEnabled` aus, und der WebView lädt nur noch die App (`navigation.rs`). Gemessen ist
@@ -154,6 +157,10 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
   freies Optionsfeld. yt-dlp und ffmpeg werden gefunden, **nie geladen, installiert oder aktualisiert**, und sie
   suchen keinen Helfer per bloßem Namen (`--ffmpeg-location`, `--no-js-runtimes` + die gefundene Laufzeit, `PATH`
   des Kindprozesses nur mit absoluten Ordnern).
+- **Cookies liest yt-dlp nur aus einem Browser, den der Nutzer im Fenster wählt** (`ytdlp::Browser`, acht feste
+  Namen → `--cookies-from-browser=<name>`): kein Profil, kein Keyring, keine Cookie-Datei. Die Wahl steht am Job
+  (`JobSpec.cookiesBrowser`) und wird nie gespeichert. Eine Zeile von yt-dlp, die eine Anmeldung verlangt, wird
+  `sign_in_required` (`ytdlp::asks_for_sign_in`).
 - **Programmpfade** kommen nur aus der Suche oder aus den Einstellungen (`tools.*Path`: vom Nutzer im Dialog
   eingetragen, absolut, lokal, ausführbar) – nie mit einem Aufruf (Job, Command). Offene Frage aus dem Review 001:
   die Pfade über einen Dateidialog in Rust setzen statt als Text aus dem Fenster (`TODO.md`).

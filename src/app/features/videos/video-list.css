@@ -7,6 +7,7 @@
 
 .target,
 .bar,
+.sign-in,
 .foot {
   display: flex;
   align-items: center;
@@ -28,6 +29,32 @@
   margin: 0;
   font-size: var(--font-size-md);
   font-weight: 600;
+}
+
+.sign-in {
+  & .group,
+  & label,
+  & select {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  & .group {
+    font-weight: 600;
+  }
+
+  & select {
+    width: auto;
+  }
+
+  & .help {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-muted);
+    font-size: var(--font-size-xs);
+  }
 }
 
 .spacer {

@@ -4,6 +4,10 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 
 ## 1. Wartet auf Marc
 
+- **Cookies aus dem Browser im echten Fenster:** unter „Cookies aus Browser“ Chrome wählen, das Video starten, das
+  am 02.12.2026 mit „Sign in to confirm you’re not a bot“ scheiterte. Claude durfte den Cookie-Speicher von Chrome
+  nicht lesen; geprüft sind die Argumente für yt-dlp, der Fehlercode und die Auswahl im Fenster. Dabei ansehen: die
+  Frage von macOS nach dem Schlüsselbund, und ob der Tooltip am Status die Zeile von yt-dlp zeigt.
 - **Abnahme im echten Fenster** (Prompt 001, Phase 4): `pnpm tauri dev`, zwei URLs mit zwei Targetnamen, Start,
   Abbrechen während Download und Slides, neuer Start, Ergebnis ansehen, Einstellungen, „Wählen…“ (nativer
   Ordnerdialog), „Ordner zeigen“. Claude konnte das Fenster nicht bedienen (kein Zugriff, keine Bildschirmaufnahme);

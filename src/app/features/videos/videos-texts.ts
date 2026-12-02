@@ -14,6 +14,11 @@ const EN = {
   cancel: 'Cancel',
   showFolder: 'Show folder',
   settings: 'Settings',
+  signIn: 'Sign-in',
+  cookies: 'Cookies from browser',
+  cookiesNone: 'none',
+  cookiesHint:
+    'yt-dlp reads the cookies of this browser to load what needs your sign-in. The system may ask for access to the keychain.',
   colNumber: '#',
   colUrl: 'URL or file',
   colName: 'Target name',

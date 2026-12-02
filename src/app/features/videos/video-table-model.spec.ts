@@ -11,6 +11,7 @@ function row(over: Partial<VideoTableRow> = {}): VideoTableRow {
     duration: '',
     title: '',
     status: 'ready',
+    detail: '',
     kind: 'ready',
     percent: null,
     ...over,

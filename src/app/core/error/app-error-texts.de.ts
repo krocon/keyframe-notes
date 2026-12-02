@@ -17,6 +17,8 @@ export const APP_ERROR_TEXTS_DE: Translation<AppErrorTexts> = {
   job_busy: 'Ein anderer Lauf ist noch nicht beendet.',
   cancelled: 'Abgebrochen.',
   download_failed: 'Das Video konnte nicht geladen werden.',
+  sign_in_required:
+    'Die Seite verlangt eine Anmeldung. Unter „Cookies aus Browser“ den eigenen Browser wählen und neu starten.',
   subtitles_failed: 'Die Untertitel konnten nicht geladen oder gelesen werden.',
   transcribe_failed: 'Die Spracherkennung auf diesem Rechner hat nicht funktioniert.',
   slides_failed: 'Die Slides konnten nicht erzeugt werden.',

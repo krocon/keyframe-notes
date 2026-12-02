@@ -85,6 +85,8 @@ export type StatusKind = (typeof STATUS_KINDS)[number];
 export interface RowStatus {
   readonly kind: StatusKind;
   readonly text: string;
+  /** What the program said about a failure – foreign text, shown as a tooltip only. */
+  readonly detail?: string;
 }
 
 function checkProblem(check: RowCheck): string | null {
@@ -135,7 +137,14 @@ export function rowStatus(row: VideoRow): RowStatus {
   }
   if (row.error) {
     const { stage, error } = row.error;
-    return { kind: 'error', text: t.failedAt(t.stages[stage], describeAppError(error)) };
+    const why = describeAppError(error);
+    const said = error.message.trim();
+    return {
+      kind: 'error',
+      text: t.failedAt(t.stages[stage], why),
+      // what the program said, e.g. the last line of yt-dlp – nothing when it adds nothing
+      ...(said && said !== why ? { detail: said } : {}),
+    };
   }
   if (row.cancelled) {
     return { kind: 'cancelled', text: t.status.cancelled };

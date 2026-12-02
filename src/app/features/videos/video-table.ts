@@ -158,10 +158,24 @@ function inputCell(field: EditField, locked: () => boolean): Render {
   };
 }
 
-const statusCell: Render = (cell, row, dom) => {
+/**
+ * What the status hangs on its cell: the colour of its kind and, behind a failure, what the
+ * program said as a tooltip. The same cell comes back for the next state of the row, so
+ * whatever is not set again is taken away.
+ */
+export function markStatus(cell: HTMLElement, row: VideoTableRow): void {
   for (const kind of STATUS_KINDS) {
     cell.classList.toggle(`kn-status-${kind}`, kind === row.kind);
   }
+  if (row.detail) {
+    cell.title = row.detail;
+  } else {
+    cell.removeAttribute('title');
+  }
+}
+
+const statusCell: Render = (cell, row, dom) => {
+  markStatus(cell, row);
   text(dom, cell, row.status);
 };
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '../../core/i18n/i18n';
-import { fillInput } from './video-table';
+import { fillInput, markStatus } from './video-table';
 import { VideoTableRow } from './video-table-model';
 
 const ROW: VideoTableRow = {
@@ -12,6 +12,7 @@ const ROW: VideoTableRow = {
   duration: '',
   title: '',
   status: 'ready',
+  detail: '',
   kind: 'ready',
   percent: null,
 };
@@ -98,5 +99,20 @@ describe('fillInput', () => {
     fillInput(name, file, 'targetName', false);
     expect(name.readOnly).toBe(false);
     expect(name.classList.contains('kn-input-file')).toBe(false);
+  });
+});
+
+describe('markStatus', () => {
+  it('shows what the program said as a tooltip of a failure – and takes it away again', () => {
+    const cell = document.createElement('div');
+    const said = 'ERROR: [youtube] abc: Sign in to confirm you’re not a bot.';
+    markStatus(cell, { ...ROW, kind: 'error', status: 'Looking up: …', detail: said });
+    expect(cell.title).toBe(said);
+    expect(cell.classList.contains('kn-status-error')).toBe(true);
+    // the same cell, the next run: nothing of the failure stays
+    markStatus(cell, { ...ROW, kind: 'running', status: 'Looking up' });
+    expect(cell.hasAttribute('title')).toBe(false);
+    expect(cell.classList.contains('kn-status-error')).toBe(false);
+    expect(cell.classList.contains('kn-status-running')).toBe(true);
   });
 });

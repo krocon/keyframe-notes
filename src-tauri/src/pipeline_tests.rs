@@ -31,6 +31,7 @@ for a in "$@"; do
 done
 case $mode in
 probe)
+  if [ -f "$here/probe-sign-in" ]; then echo "ERROR: [youtube] abc123: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication." >&2; exit 1; fi
   if [ -f "$here/probe-fail" ]; then echo "ERROR: [youtube] abc123: Video unavailable" >&2; exit 1; fi
   echo "[youtube] noise that is not ours"
   echo "KNfalsch|title|\"Gefaelschter Titel\""
@@ -255,6 +256,7 @@ impl Fixture {
                 ffmpeg: self.bin.join("ffmpeg"),
                 ffprobe: Some(self.bin.join("ffprobe")),
                 js_runtime: None,
+                cookies_browser: None,
             },
             whisper: None,
             child_env: vec![("PATH".into(), "/usr/bin:/bin".into())],

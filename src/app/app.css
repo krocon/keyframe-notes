@@ -31,7 +31,9 @@
 }
 
 .videos {
-  flex: 2;
+  /* two fifths of the height – plus the line "Sign-in", so that it does not cost the table
+     its rows: 4rem + 2/5 × (rest − 4rem) = 2/5 × rest + one line of 2.4rem */
+  flex: 2 1 4rem;
 }
 
 .result {

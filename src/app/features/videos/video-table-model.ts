@@ -11,6 +11,8 @@ export interface VideoTableRow {
   readonly duration: string;
   readonly title: string;
   readonly status: string;
+  /** The technical line behind a failure (foreign text) – the tooltip of the status. */
+  readonly detail: string;
   readonly kind: StatusKind;
   /** 0–100, -1 = busy without a number, `null` = no bar. */
   readonly percent: number | null;
@@ -64,7 +66,7 @@ function drawnFrom(column: Column, row: VideoTableRow, view: TableView): readonl
     case 'duration':
       return [selected, row.duration];
     case 'status':
-      return [selected, row.status, row.kind];
+      return [selected, row.status, row.kind, row.detail];
     case 'percent':
       // the status is the label of the bar – where there is no bar, it is not drawn
       return [selected, row.percent, row.percent === null ? '' : row.status];

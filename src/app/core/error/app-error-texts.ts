@@ -17,6 +17,8 @@ const EN = {
   job_busy: 'Another job is still running.',
   cancelled: 'Cancelled.',
   download_failed: 'The video could not be loaded.',
+  sign_in_required:
+    'The site asks for a sign-in. Choose your browser under "Cookies from browser" and start again.',
   subtitles_failed: 'The subtitles could not be loaded or read.',
   transcribe_failed: 'The speech recognition on this computer did not work.',
   slides_failed: 'The slides could not be made.',

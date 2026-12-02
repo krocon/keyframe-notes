@@ -271,6 +271,7 @@ describe('VideosStore', () => {
       kind: 'process',
       targetDir: '/target',
       rows: [{ id: good, url: 'https://a.example', targetName: 'name' }],
+      cookiesBrowser: null,
     });
     expect(store.busy()).toBe(true);
     expect(store.canStart()).toBe(false);
@@ -385,6 +386,27 @@ describe('VideosStore', () => {
     expect(jobs.started).toHaveLength(3);
   });
 
+  it('hands the chosen browser to every job that goes to the network – not while one runs', async () => {
+    expect(store.cookiesBrowser()).toBeNull();
+    store.setCookiesBrowser('chrome');
+    const id = store.rows()[0].id;
+    store.setUrl(id, 'https://a.example');
+    jobs.answer({ [id]: { ok: false, targetReason: { name: 'empty' } } });
+    await tick();
+    await store.suggestNames();
+    expect(jobs.started[0].spec).toMatchObject({ kind: 'suggestNames', cookiesBrowser: 'chrome' });
+    // a running job keeps what it was started with
+    store.setCookiesBrowser(null);
+    expect(store.cookiesBrowser()).toBe('chrome');
+    jobs.emit({ type: 'done', state: 'done' });
+    store.setCookiesBrowser('firefox');
+    store.setName(id, 'name');
+    jobs.answer();
+    await tick();
+    await store.start();
+    expect(jobs.started[1].spec).toMatchObject({ kind: 'process', cookiesBrowser: 'firefox' });
+  });
+
   it('proposes names from the titles for rows without a name', async () => {
     const id = store.rows()[0].id;
     store.setUrl(id, 'https://a.example');
@@ -394,6 +416,7 @@ describe('VideosStore', () => {
     expect(jobs.started[0].spec).toEqual({
       kind: 'suggestNames',
       rows: [{ id, url: 'https://a.example' }],
+      cookiesBrowser: null,
     });
     jobs.emit({
       type: 'row',
@@ -483,6 +506,7 @@ describe('VideosStore', () => {
     expect(jobs.started[0].spec).toEqual({
       kind: 'suggestNames',
       rows: [{ id, url: 'https://a.example' }],
+      cookiesBrowser: null,
     });
   });
 
@@ -514,6 +538,7 @@ describe('VideosStore', () => {
       kind: 'process',
       targetDir: '/target',
       rows: [{ id: file, url: '/Videos/a.mp4', targetName: 'a' }],
+      cookiesBrowser: null,
     });
     // a file that is gone says so at its row
     jobs.emit({ type: 'done', state: 'done' });

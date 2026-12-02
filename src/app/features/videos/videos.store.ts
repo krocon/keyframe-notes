@@ -1,7 +1,14 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { AppError, errorText, toAppError } from '../../core/error/app-error';
 import { JobsApi } from '../../core/jobs/jobs-api';
-import { DropInput, JobEvent, MAX_ROWS, StageId, StageState } from '../../core/jobs/jobs.models';
+import {
+  CookieBrowser,
+  DropInput,
+  JobEvent,
+  MAX_ROWS,
+  StageId,
+  StageState,
+} from '../../core/jobs/jobs.models';
 import { ClipboardApi } from '../../core/os/clipboard';
 import { ResultsApi } from '../../core/results/results-api';
 import { SettingsApi } from '../../core/settings/settings-api';
@@ -48,6 +55,7 @@ export class VideosStore {
   private readonly _message = signal<string | null>(null);
   private readonly _revision = signal(0);
   private readonly _consentFor = signal<AiProviderKind | null>(null);
+  private readonly _cookiesBrowser = signal<CookieBrowser | null>(null);
 
   readonly rows = this._rows.asReadonly();
   readonly selectedId = this._selectedId.asReadonly();
@@ -57,6 +65,11 @@ export class VideosStore {
   readonly revision = this._revision.asReadonly();
   /** The provider the user has to confirm before the start (the dialog is open). */
   readonly consentFor = this._consentFor.asReadonly();
+  /**
+   * The browser yt-dlp reads the cookies from, for the jobs of this window – never stored:
+   * handing over a signed-in session is chosen each time the app is opened.
+   */
+  readonly cookiesBrowser = this._cookiesBrowser.asReadonly();
 
   readonly targetDir = computed(() => this.settings.settings().target.dir);
   readonly busy = computed(() => this._job() !== null);
@@ -344,6 +357,13 @@ export class VideosStore {
     }
   }
 
+  /** The choice of "Cookies from browser"; `null` = none. Not while a job runs. */
+  setCookiesBrowser(browser: CookieBrowser | null): void {
+    if (!this.busy()) {
+      this._cookiesBrowser.set(browser);
+    }
+  }
+
   /** "Suggest names": asks for the titles of the rows without a name – goes to the network. */
   async suggestNames(): Promise<void> {
     if (!this.canSuggest()) {
@@ -355,7 +375,11 @@ export class VideosStore {
     if (rows.length === 0) {
       return;
     }
-    await this.run('suggestNames', { kind: 'suggestNames', rows }, new Set(rows.map((r) => r.id)));
+    await this.run(
+      'suggestNames',
+      { kind: 'suggestNames', rows, cookiesBrowser: this._cookiesBrowser() },
+      new Set(rows.map((r) => r.id)),
+    );
   }
 
   /** "Start". With an AI provider that was not confirmed yet, the consent dialog opens first. */
@@ -373,7 +397,12 @@ export class VideosStore {
     const rows = startable(this._rows());
     await this.run(
       'process',
-      { kind: 'process', targetDir: this.targetDir(), rows: rows.map(toInput) },
+      {
+        kind: 'process',
+        targetDir: this.targetDir(),
+        rows: rows.map(toInput),
+        cookiesBrowser: this._cookiesBrowser(),
+      },
       new Set(rows.map((r) => r.id)),
     );
   }

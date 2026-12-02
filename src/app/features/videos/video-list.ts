@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { COOKIE_BROWSER_NAMES, COOKIE_BROWSERS } from '../../core/jobs/jobs.models';
 import { clock, rowPercent, rowStatus } from './videos-logic';
 import { VIDEOS_TEXTS } from './videos-texts';
 import { VideosStore } from './videos.store';
@@ -58,6 +59,27 @@ import { EditField, VideoTable, VideoTableRow } from './video-table';
       (selectRow)="store.select($event)"
     />
 
+    <div class="sign-in">
+      <span class="group">{{ t.signIn }}</span>
+      <label for="kn-cookies">{{ t.cookies }}</label>
+      <select
+        id="kn-cookies"
+        class="field"
+        [disabled]="store.busy()"
+        (change)="onCookies($any($event.target).value)"
+      >
+        <option value="" [selected]="store.cookiesBrowser() === null">{{ t.cookiesNone }}</option>
+        @for (b of browsers; track b) {
+          <option [value]="b" [selected]="store.cookiesBrowser() === b">
+            {{ browserNames[b] }}
+          </option>
+        }
+      </select>
+      @if (store.cookiesBrowser() !== null) {
+        <span class="help" [title]="t.cookiesHint">{{ t.cookiesHint }}</span>
+      }
+    </div>
+
     <div class="foot">
       <span class="status" role="status" aria-live="polite">
         {{ t.summary(store.counts().videos, store.counts().invalid) }}
@@ -94,6 +116,8 @@ import { EditField, VideoTable, VideoTableRow } from './video-table';
 export class VideoList {
   protected readonly store = inject(VideosStore);
   protected readonly t = VIDEOS_TEXTS;
+  protected readonly browsers = COOKIE_BROWSERS;
+  protected readonly browserNames = COOKIE_BROWSER_NAMES;
 
   protected readonly rows = computed<readonly VideoTableRow[]>(() =>
     this.store.rows().map((row, i) => {
@@ -107,6 +131,7 @@ export class VideoList {
         duration: clock(row.durationSeconds),
         title: row.title ?? '',
         status: status.text,
+        detail: status.detail ?? '',
         kind: status.kind,
         percent: rowPercent(row),
       };
@@ -119,6 +144,12 @@ export class VideoList {
     } else {
       this.store.setName(e.id, e.value);
     }
+  }
+
+  protected onCookies(value: string): void {
+    // only a name of the list goes on – whatever the `<select>` was made to say
+    const browser = COOKIE_BROWSERS.find((b) => b === value) ?? null;
+    this.store.setCookiesBrowser(browser);
   }
 
   /** `Mod+Enter` anywhere in the list = Start. */

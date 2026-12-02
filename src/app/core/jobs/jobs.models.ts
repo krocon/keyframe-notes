@@ -53,10 +53,49 @@ export interface RowInput {
   readonly targetName: string;
 }
 
-/** Rust `jobs::JobSpec` – the window names rows, never programs or arguments. */
+/**
+ * Rust `ytdlp::Browser` – the browsers yt-dlp can read cookies from. Keep in sync by hand.
+ * The values are what Rust expects; the names are proper names and are shown as they are.
+ */
+export const COOKIE_BROWSERS = [
+  'brave',
+  'chrome',
+  'chromium',
+  'edge',
+  'firefox',
+  'opera',
+  'safari',
+  'vivaldi',
+] as const;
+export type CookieBrowser = (typeof COOKIE_BROWSERS)[number];
+export const COOKIE_BROWSER_NAMES: Readonly<Record<CookieBrowser, string>> = {
+  brave: 'Brave',
+  chrome: 'Chrome',
+  chromium: 'Chromium',
+  edge: 'Edge',
+  firefox: 'Firefox',
+  opera: 'Opera',
+  safari: 'Safari',
+  vivaldi: 'Vivaldi',
+};
+
+/**
+ * Rust `jobs::JobSpec` – the window names rows and, for a sign-in, one browser out of a fixed
+ * list; never programs or arguments.
+ */
 export type JobSpec =
-  | { readonly kind: 'suggestNames'; readonly rows: readonly { id: string; url: string }[] }
-  | { readonly kind: 'process'; readonly targetDir: string; readonly rows: readonly RowInput[] };
+  | {
+      readonly kind: 'suggestNames';
+      readonly rows: readonly { id: string; url: string }[];
+      /** `null`: yt-dlp reads no cookies. */
+      readonly cookiesBrowser: CookieBrowser | null;
+    }
+  | {
+      readonly kind: 'process';
+      readonly targetDir: string;
+      readonly rows: readonly RowInput[];
+      readonly cookiesBrowser: CookieBrowser | null;
+    };
 
 /** Rust `urls::UrlReason`. */
 export type UrlReason =

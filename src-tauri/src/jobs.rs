@@ -10,6 +10,7 @@ use crate::proc::Cancel;
 use crate::sources::{self, PickedFiles};
 use crate::target::{self, RowInput, TargetReason};
 use crate::urls::{self, MAX_URLS};
+use crate::ytdlp::Browser;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,10 +37,15 @@ pub struct UrlRow {
 pub enum JobSpec {
     SuggestNames {
         rows: Vec<UrlRow>,
+        /// The browser yt-dlp reads the cookies from – one of the names of `Browser`.
+        #[serde(default)]
+        cookies_browser: Option<Browser>,
     },
     Process {
         target_dir: String,
         rows: Vec<RowInput>,
+        #[serde(default)]
+        cookies_browser: Option<Browser>,
     },
 }
 
@@ -202,7 +208,7 @@ fn target_error(reason: TargetReason) -> AppError {
 /// Refuses a spec that is too large before anything starts.
 pub fn check_spec(spec: &JobSpec) -> Result<(), AppError> {
     let ids: Vec<&str> = match spec {
-        JobSpec::SuggestNames { rows } => rows.iter().map(|r| r.id.as_str()).collect(),
+        JobSpec::SuggestNames { rows, .. } => rows.iter().map(|r| r.id.as_str()).collect(),
         JobSpec::Process { rows, .. } => rows.iter().map(|r| r.id.as_str()).collect(),
     };
     if ids.is_empty() || ids.len() > MAX_URLS {
@@ -360,11 +366,25 @@ pub fn run_job(
     cancel: &Cancel,
     sink: &Sink,
 ) -> JobEnd {
-    let (state, error) = match spec {
-        JobSpec::Process { target_dir, rows } => {
-            process(target_dir, rows, picked, make_env, cancel, sink)
+    let cookies = match spec {
+        JobSpec::Process {
+            cookies_browser, ..
         }
-        JobSpec::SuggestNames { rows } => suggest(rows, make_env, cancel, sink),
+        | JobSpec::SuggestNames {
+            cookies_browser, ..
+        } => *cookies_browser,
+    };
+    // the one choice of the window that reaches yt-dlp: a name out of eight
+    let make_env: Box<MakeEnv> = Box::new(move |needs| {
+        let mut env = make_env(needs)?;
+        env.programs.cookies_browser = cookies;
+        Ok(env)
+    });
+    let (state, error) = match spec {
+        JobSpec::Process {
+            target_dir, rows, ..
+        } => process(target_dir, rows, picked, make_env, cancel, sink),
+        JobSpec::SuggestNames { rows, .. } => suggest(rows, make_env, cancel, sink),
     };
     sink(JobEvent::Done { state, error });
     state
@@ -527,6 +547,7 @@ mod tests {
         assert_eq!(
             s,
             JobSpec::Process {
+                cookies_browser: None,
                 target_dir: "/t".into(),
                 rows: vec![row("1", "https://a.example", "x")]
             }
@@ -540,13 +561,20 @@ mod tests {
             r#"{"kind":"process","targetDir":"/t","rows":[],"program":"/bin/sh"}"#,
             r#"{"kind":"process","targetDir":"/t","rows":[{"id":"1","url":"u","targetName":"x","args":["--exec"]}]}"#,
             r#"{"kind":"shell","command":"rm -rf"}"#,
+            // a browser is one of eight names – no profile, no keyring, no file
+            r#"{"kind":"suggestNames","rows":[{"id":"1","url":"u"}],"cookiesBrowser":"chrome:Profile 1"}"#,
+            r#"{"kind":"process","targetDir":"/t","rows":[],"cookiesBrowser":"/tmp/cookies.txt"}"#,
+            r#"{"kind":"process","targetDir":"/t","rows":[],"cookies":"/tmp/cookies.txt"}"#,
         ] {
             assert!(serde_json::from_str::<JobSpec>(bad).is_err(), "{bad}");
         }
         assert_eq!(
-            check_spec(&JobSpec::SuggestNames { rows: vec![] })
-                .unwrap_err()
-                .code,
+            check_spec(&JobSpec::SuggestNames {
+                rows: vec![],
+                cookies_browser: None
+            })
+            .unwrap_err()
+            .code,
             AppErrorCode::TooMany
         );
         let many = (0..=MAX_URLS)
@@ -556,9 +584,12 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            check_spec(&JobSpec::SuggestNames { rows: many })
-                .unwrap_err()
-                .code,
+            check_spec(&JobSpec::SuggestNames {
+                rows: many,
+                cookies_browser: None
+            })
+            .unwrap_err()
+            .code,
             AppErrorCode::TooMany
         );
         let long = vec![UrlRow {
@@ -566,9 +597,12 @@ mod tests {
             url: String::new(),
         }];
         assert_eq!(
-            check_spec(&JobSpec::SuggestNames { rows: long })
-                .unwrap_err()
-                .code,
+            check_spec(&JobSpec::SuggestNames {
+                rows: long,
+                cookies_browser: None
+            })
+            .unwrap_err()
+            .code,
             AppErrorCode::TooMany
         );
     }
@@ -578,6 +612,7 @@ mod tests {
         let f = Fixture::new();
         std::fs::create_dir(f.dir("fremd")).unwrap();
         let spec = JobSpec::Process {
+            cookies_browser: None,
             target_dir: f.target.to_string_lossy().into_owned(),
             rows: vec![
                 row("a", "htps://kaputt", "eins"),
@@ -650,6 +685,7 @@ mod tests {
     fn two_videos_one_after_the_other_and_no_programs_no_job() {
         let f = Fixture::new();
         let spec = JobSpec::Process {
+            cookies_browser: None,
             target_dir: f.target.to_string_lossy().into_owned(),
             rows: vec![
                 row("1", URL, "erstes"),
@@ -689,6 +725,7 @@ mod tests {
         // the programs are missing: the job says so and writes nothing
         let (events, sink) = collect();
         let spec = JobSpec::Process {
+            cookies_browser: None,
             target_dir: f.target.to_string_lossy().into_owned(),
             rows: vec![row("1", URL, "drittes")],
         };
@@ -705,6 +742,7 @@ mod tests {
         // only mistakes in the list: the programs are not even looked for
         let (events, sink) = collect();
         let spec = JobSpec::Process {
+            cookies_browser: None,
             target_dir: f.target.to_string_lossy().into_owned(),
             rows: vec![row("1", "x", "y")],
         };
@@ -734,6 +772,7 @@ mod tests {
         let needs_seen = Arc::new(Mutex::new(None));
         let run = |rows: Vec<RowInput>| {
             let spec = JobSpec::Process {
+                cookies_browser: None,
                 target_dir: f.target.to_string_lossy().into_owned(),
                 rows,
             };
@@ -783,9 +822,52 @@ mod tests {
     }
 
     #[test]
+    fn a_sign_in_wall_is_named_and_the_chosen_browser_reaches_yt_dlp() {
+        let f = Fixture::new();
+        let ask = |json: &str| -> Vec<String> {
+            let spec: JobSpec = serde_json::from_str(json).unwrap();
+            let (events, sink) = collect();
+            let env = f.env(None);
+            run_job(
+                &spec,
+                &|_| false,
+                Box::new(move |_| Ok(env)),
+                &Cancel::new(),
+                &*sink,
+            );
+            brief(&events.lock().unwrap())
+        };
+        let rows = format!(r#""rows":[{{"id":"1","url":"{URL}"}}]"#);
+        // the site wants a sign-in: its own code, so the window can say what helps
+        f.flag("probe-sign-in", true);
+        let events = ask(&format!(r#"{{"kind":"suggestNames",{rows}}}"#));
+        assert!(
+            events.contains(&"1 Probe Failed SignInRequired".to_string()),
+            "{events:?}"
+        );
+        assert!(!f.calls("yt-calls.log")[0].contains("cookies"));
+        // with a browser named for this job, yt-dlp is told to read its cookies
+        f.flag("probe-sign-in", false);
+        let events = ask(&format!(
+            r#"{{"kind":"suggestNames",{rows},"cookiesBrowser":"firefox"}}"#
+        ));
+        assert_eq!(events.last().unwrap(), "done Done");
+        let calls = f.calls("yt-calls.log");
+        assert!(
+            calls[1].contains(" --cookies-from-browser=firefox "),
+            "{}",
+            calls[1]
+        );
+        // … and the next job without one reads none
+        ask(&format!(r#"{{"kind":"suggestNames",{rows}}}"#));
+        assert!(!f.calls("yt-calls.log")[2].contains("cookies"));
+    }
+
+    #[test]
     fn names_are_proposed_from_the_titles() {
         let f = Fixture::new();
         let spec = JobSpec::SuggestNames {
+            cookies_browser: None,
             rows: vec![
                 UrlRow {
                     id: "1".into(),
@@ -853,6 +935,7 @@ mod tests {
         f.flag("download-hang", true);
         let manager = Arc::new(JobManager::default());
         let spec = JobSpec::Process {
+            cookies_browser: None,
             target_dir: f.target.to_string_lossy().into_owned(),
             rows: vec![row("1", URL, "v")],
         };
@@ -904,6 +987,7 @@ mod tests {
         let (events, sink) = collect();
         let env = f.env(None);
         let spec = JobSpec::Process {
+            cookies_browser: None,
             target_dir: f.target.to_string_lossy().into_owned(),
             rows: vec![row("1", URL, "v")],
         };

@@ -75,6 +75,7 @@ Kopiert und angepasst, nicht als Abhängigkeit eingebunden. Quelle:
 | `src-tauri/src/slides/phash.rs` | `src-tauri/src/duplicates/phash.rs` | nur `phash_of_grey` und `hamming`, ohne die Gruppierung |
 | `src-tauri/src/fs_atomic.rs` | `src-tauri/src/fs_atomic.rs` | ohne `backup_copy` |
 | `src-tauri/src/ytdlp.rs` (Muster: `--opt=wert`, URL nach `--`, Zeilen hinter einer Zufallsmarke, `error_text`) | `url_download/args.rs`, `progress.rs` | Inhalt neu: ein Feld je Protokollzeile, feste Namensvorlage, keine Vorlagen-Datei |
+| `src-tauri/src/ytdlp.rs` (`Browser`, `asks_for_sign_in`) und die Auswahl „Cookies aus Browser“ in `features/videos/video-list.ts` | `url_download/mod.rs`, `progress.rs`, `features/urldownload/url-download-dialog.ts` | die Wahl gilt für die Jobs des Fensters statt für einen Dialog; eine Anmelde-Sperre hat hier einen eigenen Fehlercode (`sign_in_required`) |
 | `src-tauri/src/proc.rs` (Lesen über Threads, Abbruch, `child_env`) | `jobs/download.rs`, `jobs/shell.rs` | ein Aufruf `run` für alle Programme, Zeitlimit, stdin |
 | `src-tauri/src/secrets.rs` | `secret.rs`, `remote/credentials.rs` | ein Konto je Anbieter statt je Profil |
 | `src-tauri/src/ai/anthropic.rs` (TLS-Konfiguration, begrenztes Lesen der Antwort) | `update_check.rs` | POST statt GET, keine Weiterleitungen, Wiederholung bei 429/5xx |
@@ -197,6 +198,14 @@ jede Fähigkeit ist ein eigener, schmaler Command in `commands.rs`.
   oder eine Playlist mit dem Namen eines Videos würde sonst andere Dateien des Nutzers lesen (die Protokoll-Liste
   allein verhindert das nicht – Review 003 #2). Gemessen mit ffmpeg 9.1: Skript und Playlist enden mit „Format not
   on whitelist“; webm, mp4, mov, avi, ts, mkv und flv laufen, das Testvideo liefert weiter 90 Slides.
+- **Cookies aus einem Browser** liest yt-dlp nur, wenn der Nutzer im Fenster einen Browser wählt
+  (`--cookies-from-browser=<name>`, `ytdlp::Browser`): einer von acht festen Namen, kein Profil, kein Keyring, keine
+  Cookie-Datei. Die Wahl steht am Job (`JobSpec.cookiesBrowser`), gilt für „Namen vorschlagen“ und „Start“ und wird
+  **nicht gespeichert** – nach einem Neustart der App ist sie wieder „keine“. Anlass: YouTube antwortet manchen
+  Anschlüssen mit „Sign in to confirm you’re not a bot“ (gemessen 02.12.2026, yt-dlp 2026.11.23, jedes Video); so
+  eine Zeile wird zum Fehlercode `sign_in_required`, dessen Text auf die Auswahl zeigt. yt-dlp liest dabei den
+  Cookie-Speicher des Browsers selbst (bei Chrome fragt macOS nach dem Schlüsselbund, Safari braucht
+  Festplattenvollzugriff); die App sieht die Cookies nie.
 - `ffprobe` wird neben dem gefundenen ffmpeg erwartet und nur für lokale Dateien gestartet; seine Ausgabe ist auf
   1 MiB begrenzt.
 - `whisper-cli` (optional) zählt nur, wenn `--version` mit `whisper.cpp version:` antwortet. Es bekommt jeden Wert

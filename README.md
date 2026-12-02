@@ -27,6 +27,9 @@ das Durchsehen und Bearbeiten des Ergebnisses (004), die Bildsprache per KI (005
 - ✅ Ergebnis im Fenster: Slides als Tabelle, Mitschrift, Sprechtext, Zusammenfassung, Nachbau-Prompt
 - ✅ KI wahlweise: aus (die Anfragen liegen als Dateien bereit), Anthropic-API oder die lokale Claude-CLI – beide
   bekommen auf Wunsch auch Bilder der Slides; vorher fragt ein Dialog, was wohin geht
+- ✅ **Anmeldung über Browser-Cookies:** Verlangt YouTube eine Anmeldung („Sign in to confirm you’re not a bot“),
+  wählt man unter „Cookies aus Browser“ den Browser, in dem man angemeldet ist; yt-dlp liest dann dessen Cookies.
+  Die Wahl wird nicht gespeichert
 - ✅ Videos ohne Untertitel: Sprechtext lokal mit **whisper.cpp** (`whisper-cli`) und einem Modell des Nutzers –
   mit Wortzeiten, damit die Mitschrift einen Satz am Seitenwechsel teilt. Bisher nur mit nachgestelltem Programm
   getestet (auf dem Entwicklungsrechner ist kein `whisper-cli` installiert)

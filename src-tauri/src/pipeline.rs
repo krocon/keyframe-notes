@@ -176,6 +176,8 @@ pub fn programs_from(
             ffmpeg,
             ffprobe,
             js_runtime,
+            // the choice of the job, set when it starts (`jobs::run_job`)
+            cookies_browser: None,
         },
         versions,
     ))
@@ -229,6 +231,18 @@ fn failed(code: AppErrorCode, message: impl Into<String>, path: Option<&Path>) -
     AppError::new(code, message, path)
 }
 
+/// yt-dlp ended with an error: `code` – unless its last line asks for a sign-in, which the
+/// user can answer by naming a browser to read the cookies from.
+fn ytdlp_failed(code: AppErrorCode, stderr: &str) -> AppError {
+    let text = ytdlp::error_text(stderr);
+    let code = if ytdlp::asks_for_sign_in(&text) {
+        AppErrorCode::SignInRequired
+    } else {
+        code
+    };
+    failed(code, text, None)
+}
+
 fn io(e: &std::io::Error, path: &Path) -> AppError {
     AppError::from_io(e, path)
 }
@@ -266,11 +280,7 @@ pub fn probe(env: &Env, cwd: &Path, url: &str, cancel: &Cancel) -> Result<ProbeI
     )?;
     lines.finish(&mut take);
     if !done.success || info.id.is_empty() {
-        return Err(failed(
-            AppErrorCode::DownloadFailed,
-            ytdlp::error_text(&done.stderr),
-            None,
-        ));
+        return Err(ytdlp_failed(AppErrorCode::DownloadFailed, &done.stderr));
     }
     Ok(info)
 }
@@ -761,11 +771,7 @@ impl Work<'_> {
         })?;
         lines.finish(&mut take);
         if !done.success {
-            return Err(failed(
-                AppErrorCode::DownloadFailed,
-                ytdlp::error_text(&done.stderr),
-                None,
-            ));
+            return Err(ytdlp_failed(AppErrorCode::DownloadFailed, &done.stderr));
         }
         // only a file of ours in our folder counts – whatever the program printed
         let name = reported
@@ -963,11 +969,7 @@ impl Work<'_> {
             &mut |_| {},
         )?;
         if !done.success {
-            return Err(failed(
-                AppErrorCode::SubtitlesFailed,
-                ytdlp::error_text(&done.stderr),
-                None,
-            ));
+            return Err(ytdlp_failed(AppErrorCode::SubtitlesFailed, &done.stderr));
         }
         let file_name = ytdlp::subtitle_file(&chosen.name).ok_or_else(|| {
             failed(

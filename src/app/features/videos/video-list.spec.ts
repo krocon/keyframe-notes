@@ -118,4 +118,42 @@ describe('VideoList', () => {
     await tick();
     expect(jobs.started).toHaveLength(1);
   });
+
+  it('offers the browsers for a sign-in: none at first, the hint only with a choice', async () => {
+    const select = el.querySelector('#kn-cookies') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent?.trim())).toEqual([
+      'none',
+      'Brave',
+      'Chrome',
+      'Chromium',
+      'Edge',
+      'Firefox',
+      'Opera',
+      'Safari',
+      'Vivaldi',
+    ]);
+    expect(select.value).toBe('');
+    expect(el.querySelector('.sign-in .help')).toBeNull();
+    select.value = 'chrome';
+    select.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(store.cookiesBrowser()).toBe('chrome');
+    expect(el.querySelector('.sign-in .help')?.textContent).toContain('keychain');
+    // only a name of the list goes on
+    const odd = document.createElement('option');
+    odd.value = 'chrome:Profile 1';
+    select.append(odd);
+    select.value = odd.value;
+    select.dispatchEvent(new Event('change'));
+    expect(store.cookiesBrowser()).toBeNull();
+    // while a job runs the choice is fixed
+    const id = store.rows()[0].id;
+    store.setUrl(id, 'https://a.example');
+    store.setName(id, 'name');
+    jobs.answer();
+    await tick();
+    await store.start();
+    await fixture.whenStable();
+    expect(select.disabled).toBe(true);
+  });
 });

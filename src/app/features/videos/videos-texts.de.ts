@@ -14,6 +14,11 @@ export const VIDEOS_TEXTS_DE: Translation<VideosTexts> = {
   cancel: 'Abbrechen',
   showFolder: 'Ordner zeigen',
   settings: 'Einstellungen',
+  signIn: 'Anmeldung',
+  cookies: 'Cookies aus Browser',
+  cookiesNone: 'keine',
+  cookiesHint:
+    'yt-dlp liest die Cookies dieses Browsers, um zu laden, was deine Anmeldung braucht. Das System fragt eventuell nach dem Zugriff auf den Schlüsselbund.',
   colNumber: '#',
   colUrl: 'URL oder Datei',
   colName: 'Targetname',

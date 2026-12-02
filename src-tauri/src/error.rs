@@ -34,6 +34,9 @@ pub enum AppErrorCode {
     Cancelled,
     /// yt-dlp ended with an error while downloading the video.
     DownloadFailed,
+    /// The site asks for a sign-in (YouTube's bot check among them): yt-dlp needs the cookies
+    /// of a browser the user names.
+    SignInRequired,
     /// The subtitles could not be loaded or read.
     SubtitlesFailed,
     /// The local speech recogniser (whisper.cpp) failed, or its model cannot be used.

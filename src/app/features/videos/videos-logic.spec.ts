@@ -137,7 +137,32 @@ describe('videos-logic', () => {
     expect(rowStatus(r)).toEqual({
       kind: 'error',
       text: 'Download: The video could not be loaded.',
+      detail: 'ERROR: x',
     });
+    // a sign-in wall says what helps; what yt-dlp said stays one hover away
+    const wall = applyEvent(row({ check: check(), inJob: true }), {
+      type: 'row',
+      rowId: 'r1',
+      stage: 'probe',
+      state: 'failed',
+      error: { code: 'sign_in_required', message: 'ERROR: Sign in to confirm', path: null },
+    });
+    expect(rowStatus(wall)).toEqual({
+      kind: 'error',
+      text:
+        'Looking up: The site asks for a sign-in. Choose your browser under ' +
+        '"Cookies from browser" and start again.',
+      detail: 'ERROR: Sign in to confirm',
+    });
+    // nothing technical to add: no tooltip
+    const bare = applyEvent(row({ check: check(), inJob: true }), {
+      type: 'row',
+      rowId: 'r1',
+      stage: 'probe',
+      state: 'failed',
+      error: { code: 'download_failed', message: ' ', path: null },
+    });
+    expect(rowStatus(bare).detail).toBeUndefined();
     expect(rowStatus(row({ cancelled: true })).kind).toBe('cancelled');
   });
 
