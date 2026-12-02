@@ -3,6 +3,7 @@ import { RESULT_TEXTS_DE } from './result-texts.de';
 
 const EN = {
   heading: 'Result',
+  programSaid: 'What the program said:',
   headingOf: (name: string) => `Result: ${name}`,
   tabs: {
     slides: 'Slides',

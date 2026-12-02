@@ -23,6 +23,7 @@ import { SlideTable } from './slide-table';
 
 describe('ResultView', () => {
   let api: FakeResultsApi;
+  let jobs: FakeJobsApi;
   let store: ResultStore;
   let fixture: ComponentFixture<ResultView>;
   let el: HTMLElement;
@@ -41,13 +42,14 @@ describe('ResultView', () => {
 
   async function setup(over: Parameters<typeof result>[0] = {}): Promise<void> {
     api = new FakeResultsApi();
+    jobs = new FakeJobsApi();
     const tools = new FakeToolsApi();
     const settings = new FakeSettingsApi();
     settings.file = { settings: { ...DEFAULT_SETTINGS, target: { dir: '/target' } }, problems: [] };
     TestBed.configureTestingModule({
       providers: [
         { provide: ResultsApi, useValue: api },
-        { provide: JobsApi, useValue: new FakeJobsApi() },
+        { provide: JobsApi, useValue: jobs },
         { provide: SettingsApi, useValue: settings },
         { provide: ClipboardApi, useValue: new FakeClipboardApi() },
         { provide: ToolsApi, useValue: tools },
@@ -77,6 +79,38 @@ describe('ResultView', () => {
   }
 
   beforeEach(() => TestBed.resetTestingModule());
+
+  it('says what the program said when the run of the selected row failed', async () => {
+    await setup();
+    expect(el.querySelector('.failure')).toBeNull();
+    const videos = TestBed.inject(VideosStore);
+    const id = videos.rows()[0].id;
+    videos.setUrl(id, 'https://a.example');
+    jobs.answer();
+    await settle();
+    await videos.start();
+    const said = 'ERROR: could not find chrome cookies database in "/Users/x/Chrome"';
+    jobs.emit({
+      type: 'row',
+      rowId: id,
+      stage: 'probe',
+      state: 'failed',
+      error: { code: 'download_failed', message: said, path: null },
+    });
+    jobs.emit({ type: 'done', state: 'doneWithErrors' });
+    await settle();
+    const box = el.querySelector('.failure') as HTMLElement;
+    expect(box.querySelector('.problem')?.textContent).toBe(
+      'Looking up: The video could not be loaded.',
+    );
+    expect(box.querySelector('.said')?.textContent).toBe(said);
+    // the next run starts clean
+    jobs.answer();
+    await settle();
+    await videos.start();
+    await settle();
+    expect(el.querySelector('.failure')).toBeNull();
+  });
 
   it('shows the slides as a table or as a grid, and says how many are left', async () => {
     await setup();

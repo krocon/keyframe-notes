@@ -10,6 +10,7 @@ import {
   VideoResult,
 } from '../../core/results/results.models';
 import { APP_ERROR_CODES, AppErrorCode } from '../../core/error/app-error';
+import { rowStatus } from '../videos/videos-logic';
 import { VideosStore } from '../videos/videos.store';
 import { RESULT_TEXTS } from './result-texts';
 
@@ -107,6 +108,11 @@ export class ResultStore {
 
   /** A job runs: Rust would refuse every change (it holds the manifest of the folder). */
   readonly locked = computed(() => this.videos.busy());
+  /** What went wrong in the last run of the selected row – `null` when nothing did. */
+  readonly runFailure = computed(() => {
+    const row = this.videos.selected();
+    return row?.error ? rowStatus(row) : null;
+  });
   /** The slides that are not sorted out – what the table shows. */
   readonly keptSlides = computed(() => (this._result()?.slides ?? []).filter((s) => !s.excluded));
   readonly excludedCount = computed(

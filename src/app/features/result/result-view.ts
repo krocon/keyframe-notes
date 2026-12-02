@@ -56,6 +56,15 @@ import { SlideTable } from './slide-table';
       role="tabpanel"
       [attr.aria-labelledby]="'kn-tab-' + store.tab()"
     >
+      @if (store.runFailure(); as failure) {
+        <div class="failure" role="alert">
+          <p class="problem">{{ failure.text }}</p>
+          @if (failure.detail; as said) {
+            <p class="said-by">{{ t.programSaid }}</p>
+            <pre class="said">{{ said }}</pre>
+          }
+        </div>
+      }
       @switch (store.state()) {
         @case ('none') {
           <p class="hint">{{ t.nothingSelected }}</p>

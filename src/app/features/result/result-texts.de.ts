@@ -3,6 +3,7 @@ import type { ResultTexts } from './result-texts';
 
 export const RESULT_TEXTS_DE: Translation<ResultTexts> = {
   heading: 'Ergebnis',
+  programSaid: 'Das hat das Programm gemeldet:',
   headingOf: (name: string) => `Ergebnis: ${name}`,
   tabs: {
     slides: 'Slides',
