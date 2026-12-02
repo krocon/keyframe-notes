@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { DiskAccessStore } from '../../core/diskaccess/disk-access.store';
+import { errorText } from '../../core/error/app-error';
 import { COOKIE_BROWSER_NAMES, COOKIE_BROWSERS } from '../../core/jobs/jobs.models';
 import { clock, rowPercent, rowStatus } from './videos-logic';
 import { VIDEOS_TEXTS } from './videos-texts';
@@ -76,7 +78,17 @@ import { EditField, VideoTable, VideoTableRow } from './video-table';
         }
       </select>
       @if (store.cookiesBrowser() !== null) {
-        <span class="help" [title]="t.cookiesHint">{{ t.cookiesHint }}</span>
+        @if (diskAccess.status() === 'denied') {
+          <!-- said before a run fails on it: macOS refuses without asking anybody -->
+          <span class="help warning" role="status" [title]="t.diskAccessHint">{{
+            accessHint()
+          }}</span>
+          <button type="button" class="btn" (click)="diskAccess.openSettings()">
+            <i class="fa fa-external-link" aria-hidden="true"></i> {{ t.openSystemSettings }}
+          </button>
+        } @else {
+          <span class="help" [title]="t.cookiesHint">{{ t.cookiesHint }}</span>
+        }
       }
     </div>
 
@@ -115,6 +127,7 @@ import { EditField, VideoTable, VideoTableRow } from './video-table';
 })
 export class VideoList {
   protected readonly store = inject(VideosStore);
+  protected readonly diskAccess = inject(DiskAccessStore);
   protected readonly t = VIDEOS_TEXTS;
   protected readonly browsers = COOKIE_BROWSERS;
   protected readonly browserNames = COOKIE_BROWSER_NAMES;
@@ -150,7 +163,19 @@ export class VideoList {
     // only a name of the list goes on – whatever the `<select>` was made to say
     const browser = COOKIE_BROWSERS.find((b) => b === value) ?? null;
     this.store.setCookiesBrowser(browser);
+    if (browser !== null) {
+      // looked at each time: the user may have switched it on in the meantime
+      void this.diskAccess.refresh();
+    }
   }
+
+  /** The hint – or, after the button, that System Settings did not open. */
+  protected readonly accessHint = computed(() => {
+    const error = this.diskAccess.error();
+    return error
+      ? `${this.t.openSystemSettingsFailed} ${errorText(error)}`
+      : this.t.diskAccessShort;
+  });
 
   /** `Mod+Enter` anywhere in the list = Start. */
   protected onKey(evt: KeyboardEvent): void {

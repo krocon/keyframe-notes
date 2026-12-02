@@ -2881,3 +2881,31 @@ fn real_file() {
         "the source is untouched"
     );
 }
+
+#[test]
+fn what_yt_dlp_says_about_cookies_gets_its_own_code() {
+    let code = |stderr: &str| ytdlp_failed(AppErrorCode::DownloadFailed, stderr).code;
+    assert_eq!(
+        code("WARNING: x\nERROR: could not find chrome cookies database in \"/Users/x/Chrome\"\n"),
+        AppErrorCode::CookiesUnreadable
+    );
+    assert_eq!(
+        code(
+            "ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.\n"
+        ),
+        AppErrorCode::SignInRequired
+    );
+    assert_eq!(
+        code("ERROR: [youtube] abc123: Video unavailable\n"),
+        AppErrorCode::DownloadFailed
+    );
+    // the line itself stays what the program said
+    assert_eq!(
+        ytdlp_failed(
+            AppErrorCode::SubtitlesFailed,
+            "ERROR: could not find safari cookies database\n"
+        )
+        .message,
+        "ERROR: could not find safari cookies database"
+    );
+}

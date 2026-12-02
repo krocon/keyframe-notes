@@ -4,6 +4,7 @@
 pub mod about;
 pub mod ai;
 pub mod commands;
+pub mod disk_access;
 pub mod edit;
 pub mod error;
 pub mod ffmpeg;
@@ -81,6 +82,8 @@ pub fn run() {
             commands::load_result,
             commands::read_artefact,
             commands::show_target_folder,
+            commands::disk_access_status,
+            commands::open_disk_access_settings,
             commands::set_slides_excluded,
             commands::rewrite_notes,
             commands::save_artefact,

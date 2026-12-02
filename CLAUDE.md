@@ -15,7 +15,10 @@
 
 - **Cookies aus dem Browser** (02.12.2026, ohne eigenen Prompt, Vorbild Files and Folders): Auswahl „Cookies aus
   Browser“ im Hauptfenster, Fehlercode `sign_in_required`, die Zeile von yt-dlp als Tooltip am Status. Anlass:
-  YouTubes Bot-Check. Mit echten Cookies ist es noch nicht gelaufen (`TODO.md` §1).
+  YouTubes Bot-Check. Im Terminal läuft yt-dlp mit Chromes Cookies; die App als Paket braucht dafür unter macOS
+  den Festplattenvollzugriff (Hinweis mit Knopf, Fehlercode `cookies_unreadable`, `docs/architecture.md`
+  „Externe Programme“). Mit eingeschaltetem Vollzugriff ist die App noch nicht gelaufen (`TODO.md` §1). Die
+  Meldung des Programms hinter einem Fehler steht im Ergebnisbereich der gewählten Zeile.
 - **Prompt 007 (Links aus dem Browser ziehen) ist umgesetzt** (`prompts/done/007-links-ziehen*.md`): Ein Link, der
   aufs Fenster gezogen wird, wird eine Zeile; der Targetname ist aus dem Titel geraten, den der Drag mitbringt –
   ohne Netz. Dafür ist `dragDropEnabled` aus, und der WebView lädt nur noch die App (`navigation.rs`). Gemessen ist
@@ -79,6 +82,7 @@ src/                         Angular 22 (zoneless, Signals, OnPush, Standalone)
   app/app.ts                 Fenster: Werkzeugstatus + Einstellungen in einer Zeile, Videoliste, Ergebnis; Dialoge
   app/core/error/            AppError { code, message, path }, toAppError, describeAppError/errorText, Texte
   app/core/about/            AboutApi (get_app_info)
+  app/core/diskaccess/       DiskAccessApi (disk_access_status, open_disk_access_settings), DiskAccessStore (Root)
   app/core/tools/            ToolsApi (tool_status), ToolsStore (Root: Bericht, `ready`), install-hints.ts
                              (Befehle und Adressen, die das Fenster nur zeigt und kopiert)
   app/core/settings/         SettingsApi (Einstellungen, Produktionsvorgaben, Ordnerdialog, Schlüssel),
@@ -109,6 +113,7 @@ src-tauri/                   Rust (Tauri 2)
   src/navigation.rs          `stays_in_app`: der WebView lädt nur die App
   src/commands.rs            dünne Command-Schicht (`blocking`, `job_env`, Test `command_rules`)
   src/error.rs               AppError (serde snake_case)
+  src/disk_access.rs         Festplattenvollzugriff (macOS): Probe ohne Abfrage, feste Adresse der Systemeinstellungen
   src/urls.rs, target.rs     URL prüfen, Links eines Drops (`parse_dropped`); Targetname, Prüfung der ganzen
                              Liste, „gehört der Ordner uns?“
   src/sources.rs             Quelle einer Zeile: URL oder im Dialog gewählte Videodatei (`PickedFiles`, `file://`)
@@ -160,7 +165,10 @@ prompts/                     Feature-Prompts (000 Arbeitsweise, 001 + Design, RE
 - **Cookies liest yt-dlp nur aus einem Browser, den der Nutzer im Fenster wählt** (`ytdlp::Browser`, acht feste
   Namen → `--cookies-from-browser=<name>`): kein Profil, kein Keyring, keine Cookie-Datei. Die Wahl steht am Job
   (`JobSpec.cookiesBrowser`) und wird nie gespeichert. Eine Zeile von yt-dlp, die eine Anmeldung verlangt, wird
-  `sign_in_required` (`ytdlp::asks_for_sign_in`).
+  `sign_in_required` (`ytdlp::asks_for_sign_in`); findet yt-dlp den Cookie-Speicher nicht, `cookies_unreadable`.
+- **Festplattenvollzugriff (macOS) wird nur angesehen, nie angefordert** (`disk_access.rs`, aus Files and Folders):
+  ohne ihn hält macOS die Cookies eines Browsers von der App fern, ohne zu fragen. Die Probe löst keine Abfrage
+  aus; `open_disk_access_settings` öffnet eine feste Adresse – nichts davon kommt aus dem Fenster.
 - **Programmpfade** kommen nur aus der Suche oder aus den Einstellungen (`tools.*Path`: vom Nutzer im Dialog
   eingetragen, absolut, lokal, ausführbar) – nie mit einem Aufruf (Job, Command). Offene Frage aus dem Review 001:
   die Pfade über einen Dateidialog in Rust setzen statt als Text aus dem Fenster (`TODO.md`).

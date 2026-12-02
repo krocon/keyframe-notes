@@ -21,6 +21,7 @@ export const APP_ERROR_CODES = [
   'cancelled',
   'download_failed',
   'sign_in_required',
+  'cookies_unreadable',
   'subtitles_failed',
   'transcribe_failed',
   'slides_failed',

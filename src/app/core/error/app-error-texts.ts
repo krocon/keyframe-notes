@@ -19,6 +19,8 @@ const EN = {
   download_failed: 'The video could not be loaded.',
   sign_in_required:
     'The site asks for a sign-in. Choose your browser under "Cookies from browser" and start again.',
+  cookies_unreadable:
+    'yt-dlp could not read the cookies of the browser. Is it installed – and may this app read the data of other apps (macOS: Full Disk Access)?',
   subtitles_failed: 'The subtitles could not be loaded or read.',
   transcribe_failed: 'The speech recognition on this computer did not work.',
   slides_failed: 'The slides could not be made.',

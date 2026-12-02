@@ -19,6 +19,8 @@ export const APP_ERROR_TEXTS_DE: Translation<AppErrorTexts> = {
   download_failed: 'Das Video konnte nicht geladen werden.',
   sign_in_required:
     'Die Seite verlangt eine Anmeldung. Unter „Cookies aus Browser“ den eigenen Browser wählen und neu starten.',
+  cookies_unreadable:
+    'yt-dlp konnte die Cookies des Browsers nicht lesen. Ist er installiert – und darf diese App die Daten anderer Apps lesen (macOS: Festplattenvollzugriff)?',
   subtitles_failed: 'Die Untertitel konnten nicht geladen oder gelesen werden.',
   transcribe_failed: 'Die Spracherkennung auf diesem Rechner hat nicht funktioniert.',
   slides_failed: 'Die Slides konnten nicht erzeugt werden.',

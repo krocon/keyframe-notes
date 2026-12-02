@@ -37,6 +37,9 @@ pub enum AppErrorCode {
     /// The site asks for a sign-in (YouTube's bot check among them): yt-dlp needs the cookies
     /// of a browser the user names.
     SignInRequired,
+    /// yt-dlp found no cookie store of the chosen browser: not installed, or the system does
+    /// not let this app read the data of other apps.
+    CookiesUnreadable,
     /// The subtitles could not be loaded or read.
     SubtitlesFailed,
     /// The local speech recogniser (whisper.cpp) failed, or its model cannot be used.

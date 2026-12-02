@@ -58,6 +58,14 @@ pub fn asks_for_sign_in(error: &str) -> bool {
     error.contains("--cookies-from-browser") || error.contains("Sign in to confirm")
 }
 
+/// Whether yt-dlp's error line says that it found no cookie store of the browser: the
+/// browser is not installed – or the system does not let this app read the data of other
+/// apps (macOS without Full Disk Access; measured 2026-12-02, yt-dlp 2026.11.23). The line
+/// stays foreign text; only the error code depends on it.
+pub fn cookies_unreadable(error: &str) -> bool {
+    error.contains("cookies database")
+}
+
 /// The programs a run uses – found by Rust, never named by the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Programs {
@@ -356,6 +364,29 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<Browser>(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_cookie_store_that_cannot_be_read_is_recognised() {
+        // measured 2026-12-02 (yt-dlp 2026.11.23, macOS 27.2): the system did not let the
+        // app read the folder of the browser
+        assert!(cookies_unreadable(
+            "ERROR: could not find chrome cookies database in \
+             \"/Users/x/Library/Application Support/Google/Chrome\""
+        ));
+        assert!(cookies_unreadable(
+            "ERROR: could not find firefox cookies database in /Users/x/Library/Firefox"
+        ));
+        assert!(cookies_unreadable(
+            "ERROR: could not find safari cookies database"
+        ));
+        assert!(!cookies_unreadable(
+            "ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use \
+             --cookies-from-browser or --cookies for the authentication."
+        ));
+        assert!(!cookies_unreadable(
+            "ERROR: [youtube] abc123: Video unavailable"
+        ));
     }
 
     #[test]

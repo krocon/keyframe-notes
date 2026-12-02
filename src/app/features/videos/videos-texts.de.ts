@@ -19,6 +19,11 @@ export const VIDEOS_TEXTS_DE: Translation<VideosTexts> = {
   cookiesNone: 'keine',
   cookiesHint:
     'yt-dlp liest die Cookies dieses Browsers, um zu laden, was deine Anmeldung braucht. Das System fragt eventuell nach dem Zugriff auf den Schlüsselbund.',
+  diskAccessShort: 'macOS sperrt die Cookies: kein Festplattenvollzugriff.',
+  diskAccessHint:
+    'macOS hält die Cookies eines Browsers von dieser App fern. Für Keyframe Notes den Festplattenvollzugriff einschalten, dann die App neu starten.',
+  openSystemSettings: 'Systemeinstellungen öffnen',
+  openSystemSettingsFailed: 'Die Systemeinstellungen ließen sich nicht öffnen.',
   colNumber: '#',
   colUrl: 'URL oder Datei',
   colName: 'Targetname',

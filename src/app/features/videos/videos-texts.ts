@@ -19,6 +19,11 @@ const EN = {
   cookiesNone: 'none',
   cookiesHint:
     'yt-dlp reads the cookies of this browser to load what needs your sign-in. The system may ask for access to the keychain.',
+  diskAccessShort: 'macOS blocks the cookies: Full Disk Access is off.',
+  diskAccessHint:
+    'macOS keeps the cookies of a browser from this app. Switch on Full Disk Access for Keyframe Notes, then restart the app.',
+  openSystemSettings: 'Open System Settings',
+  openSystemSettingsFailed: 'System Settings did not open.',
   colNumber: '#',
   colUrl: 'URL or file',
   colName: 'Target name',

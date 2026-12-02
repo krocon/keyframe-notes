@@ -10,6 +10,7 @@ use crate::about::{self, AppInfo};
 use crate::ai::AiProvider;
 use crate::ai::anthropic::{API_URL, Anthropic};
 use crate::ai::claude_cli::ClaudeCli;
+use crate::disk_access::{self, DiskAccess};
 use crate::error::{AppError, AppErrorCode};
 use crate::jobs::{JobEvent, JobManager, JobSpec};
 use crate::pipeline::{self, Env, Needs};
@@ -503,6 +504,51 @@ pub async fn save_artefact(
     }
     edit_then_load(state, target_dir, target_name, move |dir, name| {
         crate::edit::save_artefact(dir, name, kind, &text)
+    })
+    .await
+}
+
+/// Does this app have Full Disk Access (macOS)? Never raises a system prompt.
+#[tauri::command]
+pub async fn disk_access_status<R: Runtime>(app: AppHandle<R>) -> Result<DiskAccess, AppError> {
+    let home = app.path().home_dir().ok();
+    blocking("Checking Full Disk Access", move || {
+        Ok(disk_access::status(home.as_deref()))
+    })
+    .await
+}
+
+/// Opens "Privacy & Security → Full Disk Access" of System Settings – a fixed address,
+/// nothing from the window. The app grants nothing itself.
+#[tauri::command]
+pub async fn open_disk_access_settings() -> Result<(), AppError> {
+    if !cfg!(target_os = "macos") {
+        return Err(AppError::new(
+            AppErrorCode::Io,
+            "Full Disk Access exists only on macOS",
+            None,
+        ));
+    }
+    blocking("Opening System Settings", move || {
+        // no shell; the one argument is a constant of ours
+        std::process::Command::new("/usr/bin/open")
+            .arg(disk_access::SETTINGS_URL)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|e| AppError::from_io(&e, Path::new("/usr/bin/open")))
+            .and_then(|status| {
+                if status.success() {
+                    Ok(())
+                } else {
+                    Err(AppError::new(
+                        AppErrorCode::Io,
+                        "System Settings did not open",
+                        None,
+                    ))
+                }
+            })
     })
     .await
 }

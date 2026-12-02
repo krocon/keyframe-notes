@@ -76,6 +76,7 @@ Kopiert und angepasst, nicht als Abhängigkeit eingebunden. Quelle:
 | `src-tauri/src/fs_atomic.rs` | `src-tauri/src/fs_atomic.rs` | ohne `backup_copy` |
 | `src-tauri/src/ytdlp.rs` (Muster: `--opt=wert`, URL nach `--`, Zeilen hinter einer Zufallsmarke, `error_text`) | `url_download/args.rs`, `progress.rs` | Inhalt neu: ein Feld je Protokollzeile, feste Namensvorlage, keine Vorlagen-Datei |
 | `src-tauri/src/ytdlp.rs` (`Browser`, `asks_for_sign_in`) und die Auswahl „Cookies aus Browser“ in `features/videos/video-list.ts` | `url_download/mod.rs`, `progress.rs`, `features/urldownload/url-download-dialog.ts` | die Wahl gilt für die Jobs des Fensters statt für einen Dialog; eine Anmelde-Sperre hat hier einen eigenen Fehlercode (`sign_in_required`) |
+| `src-tauri/src/disk_access.rs`, `src/app/core/diskaccess/` | `src-tauri/src/disk_access.rs`, `commands/disk_access.rs`, `core/diskaccess/`, `features/diskaccess/disk-access.store.ts` | Anlass sind hier die Cookies eines Browsers, nicht die Fragen je Ordner; kein Dialog und keine Einstellung „nicht mehr zeigen“ – der Hinweis steht nur, solange ein Browser gewählt ist; geöffnet wird mit `/usr/bin/open` statt der Crate `open` |
 | `src-tauri/src/proc.rs` (Lesen über Threads, Abbruch, `child_env`) | `jobs/download.rs`, `jobs/shell.rs` | ein Aufruf `run` für alle Programme, Zeitlimit, stdin |
 | `src-tauri/src/secrets.rs` | `secret.rs`, `remote/credentials.rs` | ein Konto je Anbieter statt je Profil |
 | `src-tauri/src/ai/anthropic.rs` (TLS-Konfiguration, begrenztes Lesen der Antwort) | `update_check.rs` | POST statt GET, keine Weiterleitungen, Wiederholung bei 429/5xx |
@@ -204,8 +205,23 @@ jede Fähigkeit ist ein eigener, schmaler Command in `commands.rs`.
   **nicht gespeichert** – nach einem Neustart der App ist sie wieder „keine“. Anlass: YouTube antwortet manchen
   Anschlüssen mit „Sign in to confirm you’re not a bot“ (gemessen 02.12.2026, yt-dlp 2026.11.23, jedes Video); so
   eine Zeile wird zum Fehlercode `sign_in_required`, dessen Text auf die Auswahl zeigt. yt-dlp liest dabei den
-  Cookie-Speicher des Browsers selbst (bei Chrome fragt macOS nach dem Schlüsselbund, Safari braucht
-  Festplattenvollzugriff); die App sieht die Cookies nie.
+  Cookie-Speicher des Browsers selbst (bei Chrome fragt macOS nach dem Schlüsselbund); die App sieht die Cookies nie.
+- **macOS gibt die Daten anderer Apps nur mit Festplattenvollzugriff her – und fragt nicht.** Gemessen am
+  02.12.2026 (macOS 27.2, App als Paket aus dem Finder gestartet, Chrome gewählt): `tccd` schreibt
+  „Service kTCCServiceSystemPolicyAppDataDetailed does not allow prompting; recording denied“, der Kernel
+  „System Policy: Python deny file-read-data …/Application Support/Google/Chrome“, und yt-dlp meldet
+  „could not find chrome cookies database“. Aus dem Terminal läuft derselbe Aufruf, weil dort das Recht des
+  Terminals zählt. Deshalb:
+  - `disk_access.rs` (aus Files and Folders) **sieht nur nach**, ob der Festplattenvollzugriff an ist (Probe: die
+    TCC-Datenbank öffnen – das löst nie eine Abfrage aus), und kennt die feste Adresse der Seite in den
+    Systemeinstellungen. Die App gibt sich nichts selbst.
+  - Wählt der Nutzer einen Browser und die Probe sagt `denied`, steht das **vor dem Start** in der Zeile „Sign-in“,
+    mit dem Knopf „Systemeinstellungen öffnen“ (`open_disk_access_settings`: `/usr/bin/open` mit der festen
+    Adresse, ohne Shell, nichts aus dem Fenster).
+  - Eine Zeile von yt-dlp mit „cookies database“ wird `cookies_unreadable` (`ytdlp::cookies_unreadable`) – der
+    Text nennt beide Ursachen: Browser nicht installiert, oder das System lässt die App nicht lesen.
+  - Die App ist nur ad hoc signiert; macOS bindet die Freigabe an die Signatur. Ob sie einen neuen Build
+    übersteht, ist nicht gemessen.
 - `ffprobe` wird neben dem gefundenen ffmpeg erwartet und nur für lokale Dateien gestartet; seine Ausgabe ist auf
   1 MiB begrenzt.
 - `whisper-cli` (optional) zählt nur, wenn `--version` mit `whisper.cpp version:` antwortet. Es bekommt jeden Wert

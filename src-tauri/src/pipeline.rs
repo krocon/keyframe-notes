@@ -232,10 +232,13 @@ fn failed(code: AppErrorCode, message: impl Into<String>, path: Option<&Path>) -
 }
 
 /// yt-dlp ended with an error: `code` – unless its last line asks for a sign-in, which the
-/// user can answer by naming a browser to read the cookies from.
+/// user can answer by naming a browser to read the cookies from, or says that the cookies of
+/// that browser could not be read.
 fn ytdlp_failed(code: AppErrorCode, stderr: &str) -> AppError {
     let text = ytdlp::error_text(stderr);
-    let code = if ytdlp::asks_for_sign_in(&text) {
+    let code = if ytdlp::cookies_unreadable(&text) {
+        AppErrorCode::CookiesUnreadable
+    } else if ytdlp::asks_for_sign_in(&text) {
         AppErrorCode::SignInRequired
     } else {
         code

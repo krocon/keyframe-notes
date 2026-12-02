@@ -47,6 +47,14 @@
     width: auto;
   }
 
+  & .btn {
+    flex: none;
+  }
+
+  & .warning {
+    color: var(--color-warning);
+  }
+
   & .help {
     min-width: 0;
     overflow: hidden;

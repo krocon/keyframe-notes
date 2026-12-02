@@ -9,6 +9,8 @@ import { DEFAULT_SETTINGS } from '../../core/settings/settings.models';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { ToolsApi } from '../../core/tools/tools-api';
 import { ToolsStore } from '../../core/tools/tools.store';
+import { DiskAccessApi } from '../../core/diskaccess/disk-access-api';
+import { FakeDiskAccessApi } from '../../../testing/fake-disk-access-api';
 import { FakeClipboardApi } from '../../../testing/fake-clipboard-api';
 import { FakeJobsApi } from '../../../testing/fake-jobs-api';
 import { FakeResultsApi } from '../../../testing/fake-results-api';
@@ -20,6 +22,7 @@ import { VideosStore } from './videos.store';
 
 describe('VideoList', () => {
   let jobs: FakeJobsApi;
+  let access: FakeDiskAccessApi;
   let fixture: ComponentFixture<VideoList>;
   let el: HTMLElement;
   let store: VideosStore;
@@ -32,6 +35,7 @@ describe('VideoList', () => {
 
   beforeEach(async () => {
     jobs = new FakeJobsApi();
+    access = new FakeDiskAccessApi();
     const settings = new FakeSettingsApi();
     settings.file = {
       settings: { ...DEFAULT_SETTINGS, target: { dir: '/target ü' } },
@@ -41,6 +45,7 @@ describe('VideoList', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: JobsApi, useValue: jobs },
+        { provide: DiskAccessApi, useValue: access },
         { provide: ClipboardApi, useValue: new FakeClipboardApi() },
         { provide: SettingsApi, useValue: settings },
         { provide: ResultsApi, useValue: new FakeResultsApi() },
@@ -155,5 +160,50 @@ describe('VideoList', () => {
     await store.start();
     await fixture.whenStable();
     expect(select.disabled).toBe(true);
+  });
+
+  it('says up front that macOS keeps the cookies away, and leads to System Settings', async () => {
+    const select = el.querySelector('#kn-cookies') as HTMLSelectElement;
+    const choose = async (value: string) => {
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+    };
+    // nothing is looked at before a browser is chosen
+    expect(access.calls).toHaveLength(0);
+    await choose('chrome');
+    expect(access.calls).toHaveLength(1);
+    // until Rust answered: the plain hint, no button
+    expect(el.querySelector('.sign-in .help')?.textContent).toContain('keychain');
+    expect(button('Open System Settings')).toBeUndefined();
+    access.calls[0].resolve('denied');
+    await tick();
+    await fixture.whenStable();
+    const warning = el.querySelector('.sign-in .warning') as HTMLElement;
+    expect(warning.textContent).toContain('Full Disk Access is off');
+    // what to do about it is one hover away – and on the button
+    expect(warning.title).toContain('restart the app');
+    button('Open System Settings').click();
+    await tick();
+    expect(access.opened).toBe(1);
+    // System Settings did not open: said in place of the hint
+    access.openError = { code: 'io', message: 'System Settings did not open', path: null };
+    button('Open System Settings').click();
+    await tick();
+    await fixture.whenStable();
+    expect(el.querySelector('.sign-in .warning')?.textContent).toContain(
+      'System Settings did not open.',
+    );
+    // switched on in the meantime: the next choice looks again
+    await choose('firefox');
+    access.calls[1].resolve('granted');
+    await tick();
+    await fixture.whenStable();
+    expect(el.querySelector('.sign-in .warning')).toBeNull();
+    expect(button('Open System Settings')).toBeUndefined();
+    // no browser: no hint, and nothing is asked
+    await choose('');
+    expect(el.querySelector('.sign-in .help')).toBeNull();
+    expect(access.calls).toHaveLength(2);
   });
 });

@@ -4,10 +4,11 @@ Offene Punkte für die nächste Sitzung. Erledigtes wird gestrichen, nicht gesam
 
 ## 1. Wartet auf Marc
 
-- **Cookies aus dem Browser im echten Fenster:** unter „Cookies aus Browser“ Chrome wählen, das Video starten, das
-  am 02.12.2026 mit „Sign in to confirm you’re not a bot“ scheiterte. Claude durfte den Cookie-Speicher von Chrome
-  nicht lesen; geprüft sind die Argumente für yt-dlp, der Fehlercode und die Auswahl im Fenster. Dabei ansehen: die
-  Frage von macOS nach dem Schlüsselbund, und ob der Tooltip am Status die Zeile von yt-dlp zeigt.
+- **Cookies aus dem Browser mit Festplattenvollzugriff:** App neu bauen, Chrome wählen – die Zeile „Sign-in“ soll
+  sagen, dass macOS die Cookies sperrt; „Systemeinstellungen öffnen“ drücken, Keyframe Notes den
+  Festplattenvollzugriff geben, App neu starten, das Video vom 02.12.2026 starten. Offen: Kommt dann die Frage
+  nach dem Schlüsselbund („Chrome Safe Storage“)? Übersteht die Freigabe einen neuen Build (die App ist nur ad hoc
+  signiert)? Gemessen ist bisher: im Terminal läuft yt-dlp mit Chromes Cookies, in der App ohne Vollzugriff nicht.
 - **Abnahme im echten Fenster** (Prompt 001, Phase 4): `pnpm tauri dev`, zwei URLs mit zwei Targetnamen, Start,
   Abbrechen während Download und Slides, neuer Start, Ergebnis ansehen, Einstellungen, „Wählen…“ (nativer
   Ordnerdialog), „Ordner zeigen“. Claude konnte das Fenster nicht bedienen (kein Zugriff, keine Bildschirmaufnahme);
